@@ -126,7 +126,7 @@ void main() {
     await s.close();
   });
 
-  testWidgets('the map opens where it was left, but not in another region', (tester) async {
+  testWidgets('the map opens where it was left, and in another region in its middle', (tester) async {
     MapCamera camera() => tester.widget<TransitMap>(find.byType(TransitMap)).controller.camera;
     var s = await Phone.open(tester, evening, prepare: (store) => store.camera = (49.0, 8.47, 15));
     expect((camera().center.latitude, camera().center.longitude, camera().zoom), (49.0, 8.47, 15));
@@ -139,8 +139,11 @@ void main() {
     s.model.pause();
     expect((Store(s.model.store.file)..load()).camera, (49.0, 8.47, 15));
     await s.close();
+    // Places far from the region come to it, so the map may stand there too.
     s = await Phone.open(tester, evening, prepare: (store) => store.camera = (52.5, 13.4, 15));
-    expect(camera().center.latitude, closeTo(49, .1));
+    expect(camera().center.latitude, 52.5);
+    await s.model.openRegion('berlin');
+    expect((Store(s.model.store.file)..load()).camera, isNull);
     await s.close();
   });
 

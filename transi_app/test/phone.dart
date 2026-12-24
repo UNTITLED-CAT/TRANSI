@@ -76,6 +76,7 @@ class Phone {
     MapSquares Function(Directory dir, Streets streets)? squares,
     FollowService? service,
     CellStore Function(Directory dir, String source)? cells,
+    Future<void> Function()? reopen,
   }) async {
     clock.now = () => time + tester.binding.clock.now().difference(_start).inSeconds;
     clock.exactNow = () => time + tester.binding.clock.now().difference(_start).inMilliseconds / 1000;
@@ -130,6 +131,7 @@ class Phone {
             cells: cells?.call(Directory('${dir.path}/times'), data.table.source),
             base: (pack: _asset('pack'), shapes: _asset('shapes')),
             squares: squares?.call(Directory('${dir.path}/map'), Phone.streets),
+            reopen: reopen,
           )
           ..region = live
           ..here = here;

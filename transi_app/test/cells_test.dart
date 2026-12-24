@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:material_ui/material_ui.dart' show TextField;
@@ -102,6 +104,43 @@ void main() {
     expect(p.model.table.stopCount, greaterThan(base.stopCount));
     expect(title(), before);
     expect([for (final s in p.model.table.patternOf(int.parse(before)).stops) p.model.table.stopNames[s]], shown);
+    await p.close();
+  });
+
+  testWidgets('when there is too much, the app begins anew where the map stands', (tester) async {
+    addTearDown(() => AppModel.mostTrips = 200000);
+    var again = 0;
+    final cell = (await tester.runAsync(() => File('$_source/$_name').readAsBytes()))!;
+    final p = await Phone.open(
+      tester,
+      start,
+      // The town has a neighbour here that is just like it.
+      cells: (dir, source) {
+        final s = store(dir, source), name = sha256.convert(utf8.encode(source)).toString().substring(0, 8);
+        final kept = Uint8List(4 + cell.length)..setAll(4, cell);
+        ByteData.sublistView(kept).setUint32(0, 128035);
+        File('${dir.path}/537-352.$name')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(kept);
+        return s;
+      },
+      prepare: (s) => s.trips = const [],
+      reopen: () async => again++,
+    );
+    AppModel.mostTrips = base.tripIds.length + 1000;
+    await tester.runAsync(() => p.model.reach([_cell]));
+    await p.settle();
+    // Where nobody built anything there is no reason to.
+    await tester.runAsync(() => p.model.reach([(500, 352)]));
+    expect(again, 0);
+    await p.section('Маршрут');
+    await tester.runAsync(() => p.model.reach([(537, 352)]));
+    expect(again, 0, reason: 'something is open');
+    await p.section('Карта');
+    tester.widget<TransitMap>(find.byType(TransitMap)).controller.move(const LatLng(48.8, 8.9), 12);
+    await tester.runAsync(() => p.model.reach([(537, 352)]));
+    expect(again, 1);
+    expect((Store(p.model.store.file)..load()).camera, (48.8, 8.9, 12));
     await p.close();
   });
 

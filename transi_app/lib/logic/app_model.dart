@@ -184,11 +184,8 @@ class AppModel extends ChangeNotifier {
   /// Where the map stands: latitude, longitude and zoom. It is kept when the app is left.
   (double, double, double)? camera;
 
-  /// Where the map stood the last time, unless that was in another region.
-  (double, double, double)? get lastCamera => switch (camera ?? store.camera) {
-    final c? when info.contains(c.$1, c.$2) => c,
-    _ => null,
-  };
+  /// Where the map stood the last time. Null: it begins in the middle of the region.
+  (double, double, double)? get lastCamera => camera ?? store.camera;
 
   // The data of the regions ---------------------------------------------------------------
 
@@ -245,6 +242,7 @@ class AppModel extends ChangeNotifier {
 
   /// Shows another region, or this one with its new data.
   Future<void> openRegion(String id) async {
+    if (id != info.id) store.camera = null;
     store
       ..region = id
       ..save();
@@ -447,9 +445,23 @@ class AppModel extends ChangeNotifier {
   Future<void> _reaching = Future.value();
   bool _gone = false;
 
-  /// Beyond so many trips no more places are added until the next start: the phone needs memory for
-  /// other things too. Karlsruhe has 26 000, with Stuttgart 80 000.
-  static const _mostTrips = 130000;
+  /// With more trips than this the places that were seen before have to go: the phone needs memory
+  /// for other things too. Karlsruhe has 26 000, with Stuttgart 80 000.
+  static int mostTrips = 200000;
+
+  /// Whether nothing is open but the map, so that the app may start anew under it.
+  bool Function()? isIdle;
+
+  /// Makes room for more. Trips and stops are known by their numbers, so nothing can be taken out of
+  /// the middle: the app begins again at this place of the map, with the region and what is near.
+  Future<void> _renew() async {
+    if (_joined.isEmpty || follower != null || reopen == null || !(isIdle?.call() ?? false)) return;
+    _gone = true;
+    store
+      ..camera = camera ?? store.camera
+      ..save();
+    await reopen!();
+  }
 
   /// Fetches the timetable of these cells, if there is one, and puts it behind the region. Trips and
   /// stops that the screens hold stay valid.
@@ -459,10 +471,12 @@ class AppModel extends ChangeNotifier {
   }
 
   Future<void> _reach(Set<Cell> wanted) async {
-    if (_gone || table.tripIds.length > _mostTrips) return;
+    if (_gone) return;
     wanted.removeWhere(_joined.containsKey);
     final found = (await Future.wait(wanted.map(cells!.load))).nonNulls.toList();
     if (found.isEmpty || _gone) return;
+    // Now they are on the phone, and at hand after a new start.
+    if (table.tripIds.length > mostTrips) return _renew();
     try {
       // The screen first: whatever the engine finds then is known here.
       final (whole, places) = await _build(base!.pack, base!.shapes, [..._joined.values, ...found]);

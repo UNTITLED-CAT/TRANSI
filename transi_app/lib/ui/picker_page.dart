@@ -210,7 +210,7 @@ class _PickerPageState extends State<PickerPage> {
 
   /// What leaves there. Beyond the region also where it is: many towns have a "Rathaus".
   static String _about(AppModel m, Place p) {
-    final main = m.info.contains(p.lat, p.lon) ? null : m.index.mainStation(p);
+    final main = m.info.hasAll(p.lat, p.lon) ? null : m.index.mainStation(p);
     return [
       _kinds(m.table, p),
       if (main case (final station, final far)) '${kilometres(far)} от ${station.name}',

@@ -247,7 +247,12 @@ class ShellState extends State<Shell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    ModelScope.of(context);
+    ModelScope.of(context).isIdle = () =>
+        mounted &&
+        SchedulerBinding.instance.framesEnabled &&
+        _section == Section.map &&
+        _views.length == 1 &&
+        (ModalRoute.of(context)?.isCurrent ?? true);
     // The end of a journey takes its ribbon away, wherever that came from.
     final trips = _piles[Section.trips]!, at = trips.indexWhere((e) => e.view is FollowedView);
     if (at > 0 && !_following) {
