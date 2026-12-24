@@ -1,0 +1,36 @@
+# Picks the works and closures out of the messages of the operators and puts them into the release "data".
+name: news
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [transit_core/server/build_news.py, .github/workflows/news.yml]
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency: news
+
+jobs:
+  news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install $(grep gtfs-realtime transit_core/server/requirements.txt)
+      # The first time there is none.
+      - run: gh release download data --pattern news.json.gz || true
+      - run: python3 transit_core/server/build_news.py news.json.gz
+      - run: gh release upload data news.json.gz --clobber
+      # GitHub stops schedules after 60 days without a change to the repository, unless they are switched on anew.
+      - if: github.event_name != 'push'
+        run: |
+          for w in news data map; do
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$w.yml/enable"
+          done

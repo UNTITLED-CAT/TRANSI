@@ -74,7 +74,7 @@ def main(out):
         gh("upload", TAG, *(os.path.join(out, n) for n in fresh))
     gh("upload", TAG, os.path.join(out, "times.json"), "--clobber")
     gh("upload", TAG, os.path.join(out, "catalog.json"), "--clobber")
-    old = there - names(now) - names(before) - squares - squares_before - {"catalog.json", "times.json"}
+    old = there - names(now) - names(before) - squares - squares_before - {"catalog.json", "times.json", "news.json.gz"}
     for n in sorted(old):
         gh("delete-asset", TAG, n, "--yes")
     print(f"{len(fresh)} files are new, {len(old)} are gone")
