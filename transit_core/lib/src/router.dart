@@ -348,7 +348,16 @@ class Router {
       final lane = net.lanes[p][_lane[at]];
       final board = lane.pattern.stops[_on[at]];
       if (j < k) spare = math.min(spare, leaveBy - lane.arr[r * lane.pattern.length + _off[at]]);
-      legs.add(Ride.of(table, lane.runs[r], _on[at], _off[at]));
+      legs.add(
+        Ride.of(
+          table,
+          lane.runs[r],
+          _on[at],
+          _off[at],
+          departure: net.base + lane.dep[r * lane.pattern.length + _on[at]],
+          arrival: net.base + lane.arr[r * lane.pattern.length + _off[at]],
+        ),
+      );
       firstDeparture = lane.dep[r * lane.pattern.length + _on[at]];
       final via = _via[(j - 1) * _n + board];
       if (j > 1 || via >= 0) {

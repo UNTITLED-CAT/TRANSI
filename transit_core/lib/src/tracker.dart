@@ -102,7 +102,7 @@ class TrackStatus {
 }
 
 class TrackOptions {
-  const TrackOptions({this.search = const SearchOptions(), this.wantedSpare = 120, this.fasterBy = 300});
+  const TrackOptions({this.search = const SearchOptions(), this.wantedSpare = tightSpare, this.fasterBy = 300});
 
   /// The filters the journey was found with. Other ways obey them too.
   final SearchOptions search;
@@ -156,7 +156,7 @@ class Tracker {
     }
     final fresh = live.isFresh(now) ? live : const LiveState.none();
     final rides = [for (final r in plan.rides) _status(r, fresh)];
-    final needed = [for (var i = 1; i < rides.length; i++) _needed(plan, i) + options.search.extraTransferTime];
+    final needed = [for (var i = 1; i < rides.length; i++) plan.neededBefore(i) + options.search.extraTransferTime];
     final arrival = rides.last.arrival + _lastWalk(plan);
 
     bool fails(int i) {
@@ -260,8 +260,6 @@ class Tracker {
   /// The legs after ride [i], up to the next one.
   static Iterable<Leg> _gap(Journey j, int i) =>
       j.legs.skip(j.legs.indexOf(j.rides[i]) + 1).takeWhile((l) => l is! Ride);
-
-  static int _needed(Journey j, int i) => math.max(_length(_gap(j, i - 1)), Timetable.sameStop);
 
   static int _lastWalk(Journey j) => _length(_gap(j, j.rides.length - 1));
 

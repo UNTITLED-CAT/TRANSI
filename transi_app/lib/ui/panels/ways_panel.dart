@@ -16,6 +16,7 @@ import '../picker_page.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../time_sheet.dart';
+import '../way_card.dart';
 
 /// The ways from one place to another, on one scale of time. Without a goal it offers the
 /// usual ones.
@@ -47,9 +48,6 @@ class _WaysPanelState extends State<WaysPanel> {
 
   /// The internet was needed and did not answer.
   bool _silent = false;
-
-  /// How to go on when a change of a way fails, by the way.
-  Map<String, Journey> _backups = const {};
 
   /// The best way without any filter, when it is clearly faster.
   Journey? _free;
@@ -127,7 +125,6 @@ class _WaysPanelState extends State<WaysPanel> {
       _free = null;
     });
     if (ways == null || !m.isInside(from, to)) return;
-    await _addBackups(ways, stale);
     // What the filters cost. A stop on the way is a wish, not a filter that could be dropped.
     if (stale() || _arrive || q.filters.copyWith(via: () => null).count == 0) return;
     final free = await m.search(q.copyWith(filters: q.filters.cleared(keepVia: true)));
@@ -136,13 +133,6 @@ class _WaysPanelState extends State<WaysPanel> {
     if (ways.isEmpty || soonest(free) <= soonest(ways) - 180) {
       setState(() => _free = free.firstWhere((w) => w.arrival == soonest(free)));
     }
-  }
-
-  Future<void> _addBackups(List<Journey> ways, bool Function() stale) async {
-    if (ways.any(_far.containsKey)) return;
-    final backups = await ModelScope.read(context).backups(ways, _query!.from, _query!.to);
-    if (stale()) return;
-    setState(() => _backups = {..._backups, for (final (i, w) in ways.indexed) _key(w): ?backups[i]});
   }
 
   Future<void> _more({required bool later}) async {
@@ -160,7 +150,6 @@ class _WaysPanelState extends State<WaysPanel> {
         if (had.add(_key(w))) w,
     ];
     setState(() => _ways = later ? [...ways, ...fresh] : [...fresh, ...ways]);
-    await _addBackups(fresh, () => !mounted || !identical(mine, _asked));
   }
 
   void _change(VoidCallback what) {
@@ -340,7 +329,7 @@ class _WaysPanelState extends State<WaysPanel> {
   }
 
   List<Widget> _found(AppModel m, ShellState shell) {
-    final ways = _ways, scale = ways == null || ways.isEmpty ? null : TimeScale.of(ways);
+    final ways = _ways;
     return [
       if (_lost)
         Panel(
@@ -404,20 +393,14 @@ class _WaysPanelState extends State<WaysPanel> {
           ),
           const SizedBox(height: 10),
         ],
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 15), child: TimeAxis(scale!)),
-        for (final (i, w) in ways.indexed) ...[
-          if (i > 0) const SizedBox(height: 10),
-          WayCard(
-            w,
-            scale,
-            backup: _backups[_key(w)],
-            colors: _far[w]?.rides.map((r) => farColor(r.colour, r.ride.mode)).toList(),
-            onTap: () => shell.push(switch (_far[w]) {
-              final far? => FarView(far, _query!.from, _query!.to),
-              null => JourneyView(w, _query!.from, _query!.to),
-            }),
-          ),
-        ],
+        WayList(
+          ways,
+          colors: (w) => _far[w]?.rides.map((r) => farColor(r.colour, r.ride.mode)).toList(),
+          onTap: (w) => shell.push(switch (_far[w]) {
+            final far? => FarView(far, _query!.from, _query!.to),
+            null => JourneyView(w, _query!.from, _query!.to),
+          }),
+        ),
       ],
       if (_free case final free?) ...[const SizedBox(height: 10), _Price(free, ways ?? const [], m.filters)],
       if (ways != null && ways.isNotEmpty)
@@ -532,72 +515,6 @@ class _FromTo extends StatelessWidget {
   );
 }
 
-/// Arrival first: that is what the ways are compared by.
-class WayCard extends StatelessWidget {
-  const WayCard(this.way, this.scale, {required this.onTap, this.backup, this.colors, this.chosen = false, super.key});
-
-  final Journey way;
-  final TimeScale scale;
-  final Journey? backup;
-  final List<Color>? colors;
-  final bool chosen;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final w = way, day = dayText(w.departure, now()), small = Theme.of(context).textTheme.bodySmall!;
-    final tight = w.transfers > 0 && w.spare < 180;
-    final at = w.transfers == 1 ? 'Пересадка: ${shortName(w.rides.first.to.name)}' : transfersText(w.transfers);
-    final note = w.rides.isEmpty
-        ? 'Пешком'
-        : w.transfers == 0
-        ? '${w.rides.first.line} от ${shortName(w.rides.first.from.name)} в ${clock(w.rides.first.from.departure)}'
-        : tight
-        ? 'Запас ${minutes(w.spare)}.${backup == null ? '' : ' Не успеете: ${clock(backup!.arrival)}'}'
-        : '$at, запас ${minutes(w.spare)}';
-    return Panel(
-      onTap: onTap,
-      border: chosen ? Hue.accent : Hue.line,
-      color: chosen ? const Color(0xFFF0F8F9) : Colors.white,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Ends(
-            AtGoal(w.arrival),
-            Text(
-              '${day == 'сегодня' ? '' : '$day, '}выезд ${clock(w.departure)}, ${minutes(w.arrival - w.departure)}',
-              style: const TextStyle(fontSize: 14, color: Hue.soft),
-            ),
-          ),
-          const SizedBox(height: 9),
-          TimeBar(w, scale, colors: colors),
-          const SizedBox(height: 9),
-          Row(
-            children: [
-              Icon(
-                tight
-                    ? Icons.warning_amber_rounded
-                    : (w.rides.isEmpty
-                          ? Icons.directions_walk
-                          : (w.transfers == 0 ? Icons.trending_flat : Icons.check)),
-                size: 18,
-                color: tight ? Hue.warnText : (w.transfers == 0 ? Hue.soft : Hue.good),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  [note, if (w.walking >= 300 && w.rides.isNotEmpty) 'пешком ${minutes(w.walking)}'].join(', '),
-                  style: small.copyWith(color: tight ? Hue.warnText : (w.transfers == 0 ? Hue.soft : Hue.good)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// What the filters cost: the way that they hide.
 class _Price extends StatelessWidget {
   const _Price(this.free, this.ways, this.filters);
@@ -612,33 +529,48 @@ class _Price extends StatelessWidget {
     final best = ways.fold<int?>(null, (a, w) => a == null || w.arrival < a ? w.arrival : a);
     final ticket = f.count == 1 && f.deutschlandticket;
     final lines = free.rides.map((r) => r.line).join(', затем ');
+    final show = TextButton(
+      onPressed: () => m.setFilters(filters.cleared(keepVia: true)),
+      child: const Text('Показать'),
+    );
+    // With large type the button would leave no room for the words.
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.4;
+    Widget sided(Widget words) => large
+        ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [words, show])
+        : Row(
+            children: [
+              Expanded(child: words),
+              show,
+            ],
+          );
     return Panel(
       padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
-      child: Row(
-        children: [
-          Icon(ticket ? Icons.confirmation_number_outlined : Icons.tune, color: Hue.accent, size: 21),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: clock(free.arrival),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  TextSpan(text: ' на месте ${ticket ? 'без Deutschlandticket' : 'без фильтров'}: $lines.'),
-                  if (best != null)
+      child: sided(
+        Row(
+          children: [
+            Icon(ticket ? Icons.confirmation_number_outlined : Icons.tune, color: Hue.accent, size: 21),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
                     TextSpan(
-                      text:
-                          ' ${ticket || f.count == 1 ? 'Фильтр стоит' : 'Фильтры стоят'} вам ${minutes(best - free.arrival)}.',
+                      text: clock(free.arrival),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                ],
+                    TextSpan(text: ' на месте ${ticket ? 'без Deutschlandticket' : 'без фильтров'}: $lines.'),
+                    if (best != null)
+                      TextSpan(
+                        text:
+                            ' ${ticket || f.count == 1 ? 'Фильтр стоит' : 'Фильтры стоят'} вам ${minutes(best - free.arrival)}.',
+                      ),
+                  ],
+                ),
+                style: const TextStyle(fontSize: 14, height: 1.35),
               ),
-              style: const TextStyle(fontSize: 14, height: 1.35),
             ),
-          ),
-          TextButton(onPressed: () => m.setFilters(filters.cleared(keepVia: true)), child: const Text('Показать')),
-        ],
+          ],
+        ),
       ),
     );
   }

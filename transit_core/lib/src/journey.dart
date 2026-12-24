@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'timetable.dart';
@@ -15,6 +16,9 @@ class Call {
 
   Map<String, Object> toJson() => {'n': name, 'y': lat, 'x': lon, 'a': arrival, 'd': departure};
 }
+
+/// A change with fewer seconds to spare than this may well fail.
+const tightSpare = 180;
 
 sealed class Leg {
   const Leg();
@@ -39,16 +43,42 @@ class Stay extends Leg {
 }
 
 class Ride extends Leg {
-  Ride(this.run, this.tripId, this.date, this.line, this.mode, this.headsign, this.board, this.alight, this.calls);
+  Ride(
+    this.run,
+    this.tripId,
+    this.date,
+    this.line,
+    this.mode,
+    this.headsign,
+    this.board,
+    this.alight,
+    this.calls, {
+    int? departure,
+    int? arrival,
+  }) : departure = departure ?? calls[board].departure,
+       arrival = arrival ?? calls[alight].arrival;
 
-  factory Ride.of(Timetable table, Run run, int board, int alight) {
+  factory Ride.of(Timetable table, Run run, int board, int alight, {int? departure, int? arrival}) {
     final p = table.patternOf(run);
     final (arr, dep) = plannedCalls(table, run);
     final date = table.dateOf(run).toIso8601String().substring(0, 10).replaceAll('-', '');
-    return Ride(run, table.tripIdOf(run), date, p.line.name, p.line.mode, p.headsign, board, alight, [
+    final calls = [
       for (var i = 0; i < p.length; i++)
         Call(table.stopNames[p.stops[i]], table.lat[p.stops[i]], table.lon[p.stops[i]], arr[i], dep[i]),
-    ]);
+    ];
+    return Ride(
+      run,
+      table.tripIdOf(run),
+      date,
+      p.line.name,
+      p.line.mode,
+      p.headsign,
+      board,
+      alight,
+      calls,
+      departure: departure,
+      arrival: arrival,
+    );
   }
 
   factory Ride.fromJson(Map<String, dynamic> j) => Ride(
@@ -74,8 +104,23 @@ class Ride extends Leg {
   /// Every stop of the trip, not only the part that is ridden: the way out may lie further on.
   final List<Call> calls;
 
-  /// The same ride with another stop to get off.
-  Ride upTo(int alight) => Ride(run, tripId, date, line, mode, headsign, board, alight, calls);
+  /// Getting on and off, with the delays known when the ride was found.
+  final int departure, arrival;
+
+  /// The same ride with the stop to get off, and the time there, of [other].
+  Ride upTo(Ride other) => Ride(
+    run,
+    tripId,
+    date,
+    line,
+    mode,
+    headsign,
+    board,
+    other.alight,
+    calls,
+    departure: departure,
+    arrival: other.arrival,
+  );
 
   Call get from => calls[board];
   Call get to => calls[alight];
@@ -193,6 +238,13 @@ class Journey {
 
   /// The pauses between ride [i] and the one before it, in their order.
   List<Stay> staysBefore(int i) => _before(i).whereType<Stay>().toList().reversed.toList();
+
+  /// Seconds that have to lie between ride [i] and the one before it.
+  int neededBefore(int i) =>
+      math.max(Timetable.sameStop, _before(i).fold(0, (sum, l) => sum + (l is Walk ? l.seconds : (l as Stay).seconds)));
+
+  /// Seconds to spare at the change to ride [i].
+  int spareBefore(int i) => rides[i].departure - rides[i - 1].arrival - neededBefore(i);
 
   late final List<Stay> stays = [...legs.whereType<Stay>()];
 

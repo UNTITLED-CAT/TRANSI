@@ -137,9 +137,10 @@ class Ends extends StatelessWidget {
 
 /// The time of arrival in large figures.
 class AtGoal extends StatelessWidget {
-  const AtGoal(this.time, {super.key});
+  const AtGoal(this.time, {this.words = true, super.key});
 
   final int time;
+  final bool words;
 
   @override
   Widget build(BuildContext context) => Text.rich(
@@ -149,7 +150,7 @@ class AtGoal extends StatelessWidget {
           text: clock(time),
           style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: Hue.text),
         ),
-        const TextSpan(text: '  на месте'),
+        if (words) const TextSpan(text: '  на месте'),
       ],
     ),
     style: const TextStyle(color: Hue.soft),
@@ -320,157 +321,6 @@ class StepBox extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The stretch of time that several journeys are drawn on, so that they can be compared.
-class TimeScale {
-  TimeScale(this.start, this.end);
-
-  factory TimeScale.of(Iterable<Journey> ways) {
-    var a = 1 << 40, b = 0;
-    for (final w in ways) {
-      if (w.departure < a) a = w.departure;
-      if (w.arrival > b) b = w.arrival;
-    }
-    return TimeScale(a - a % 300, b + (300 - b % 300) % 300);
-  }
-
-  final int start, end;
-
-  double at(int time) => ((time - start) / (end - start)).clamp(0, 1).toDouble();
-
-  /// Three or four round hours and minutes for the axis.
-  List<int> get marks {
-    final step = const [
-      300,
-      600,
-      900,
-      1800,
-      3600,
-      7200,
-      14400,
-    ].firstWhere((s) => (end - start) / s <= 4.5, orElse: () => 21600);
-    // Whole hours are whole on the clock too: the zone is off by hours only.
-    return [for (var t = start + (step - start % step) % step; t <= end; t += step) t];
-  }
-}
-
-/// A journey as a bar: rides in their colours, changes and waits hatched.
-class TimeBar extends StatelessWidget {
-  const TimeBar(this.way, this.scale, {this.colors, super.key});
-
-  final Journey way;
-  final TimeScale scale;
-
-  /// Of the rides. Null: those of the lines in the region.
-  final List<Color>? colors;
-
-  static const height = 20.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = ModelScope.of(context), rides = way.rides;
-    return ExcludeSemantics(
-      child: SizedBox(
-        height: height,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final w = box.maxWidth;
-            double x(int t) => scale.at(t) * w;
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(color: const Color(0xFFF0F4F4), borderRadius: BorderRadius.circular(5)),
-                  ),
-                ),
-                Positioned(
-                  left: x(way.departure),
-                  width: x(way.arrival) - x(way.departure),
-                  top: 0,
-                  bottom: 0,
-                  child: const CustomPaint(painter: _Hatch()),
-                ),
-                for (final (i, r) in rides.indexed)
-                  () {
-                    final color = colors?[i] ?? lineColor(m.shapes, r.line, r.mode, m.operatorOf(r));
-                    final a = x(r.from.departure), wide = (x(r.to.arrival) - a).clamp(5.0, w);
-                    return Positioned(
-                      left: a.clamp(0, w - 5),
-                      width: wide,
-                      top: 0,
-                      bottom: 0,
-                      child: Container(
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(5)),
-                        child: wide < r.line.length * 7.5 + 4
-                            ? null
-                            : Text(
-                                r.line,
-                                maxLines: 1,
-                                textScaler: TextScaler.noScaling,
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: inkOn(color)),
-                              ),
-                      ),
-                    );
-                  }(),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _Hatch extends CustomPainter {
-  const _Hatch();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.clipRect(Offset.zero & size);
-    final p = Paint()
-      ..color = const Color(0xFFB4C1C4)
-      ..strokeWidth = 1.4;
-    for (var x = -size.height; x < size.width; x += 6) {
-      canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0), p);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Hatch old) => false;
-}
-
-/// Hours above the bars.
-class TimeAxis extends StatelessWidget {
-  const TimeAxis(this.scale, {super.key});
-
-  final TimeScale scale;
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: SizedBox(
-      height: 18,
-      child: LayoutBuilder(
-        builder: (context, box) => Stack(
-          clipBehavior: Clip.none,
-          children: [
-            for (final t in scale.marks)
-              Positioned(
-                left: (scale.at(t) * box.maxWidth - 25).clamp(0, box.maxWidth - 50),
-                width: 50,
-                child: Text(
-                  clock(t),
-                  textAlign: TextAlign.center,
-                  textScaler: TextScaler.noScaling,
-                  style: const TextStyle(fontSize: 12.5, color: Hue.soft),
-                ),
-              ),
-          ],
-        ),
-      ),
-    ),
-  );
 }
 
 /// "вовремя", "+4 мин" or "по расписанию", with a sign for live data: never by colour alone.

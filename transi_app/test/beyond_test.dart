@@ -50,17 +50,21 @@ void main() {
     await s.shot('51-far-ways');
     // RE2 and RB26 with a change came from the internet, RE7 stands in the timetable too.
     expect(find.textContaining('ещё и через интернет'), findsOneWidget);
-    expect(find.textContaining('Пересадка: Offenburg'), findsOneWidget);
-    expect(find.textContaining('RE7 от'), findsAtLeastNWidgets(1));
+    // The way with a change is made of both lines, with the sign of the change in between.
+    final changing = find.byWidgetPredicate(
+      (w) => w is Semantics && RegExp('RE2, .*пересадка.*, RB26').hasMatch(w.properties.label ?? ''),
+    );
+    expect(changing, findsOneWidget);
+    expect(find.text('RE7'), findsAtLeastNWidgets(1));
     // The usual filter counts there too.
     expect(asked.last, allOf(contains('transitModes='), isNot(contains('HIGHSPEED'))));
-    await s.tap(find.textContaining('Пересадка: Offenburg'));
+    await s.tap(changing);
     expect(find.descendant(of: find.byType(FarPanel), matching: find.textContaining('путь')), findsAtLeastNWidgets(3));
     expect(find.textContaining('на пересадку'), findsOneWidget);
     await s.shot('52-far-way');
     await s.swipeBack();
     // What the phone knows itself can be followed.
-    await s.tap(find.textContaining('RE7 от'));
+    await s.tap(find.text('RE7'));
     expect(find.text('Следить за поездкой'), findsOneWidget);
     await s.close();
   });

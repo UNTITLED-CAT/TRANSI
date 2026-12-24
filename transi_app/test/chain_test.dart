@@ -5,8 +5,8 @@ import 'package:transi/logic/data.dart';
 import 'package:transi/logic/engine.dart';
 import 'package:transi/ui/panels/chain_panel.dart';
 import 'package:transi/ui/panels/journey_panel.dart';
-import 'package:transi/ui/panels/ways_panel.dart';
 import 'package:transi/ui/parts.dart';
+import 'package:transi/ui/way_card.dart';
 import 'package:transit_core/transit_core.dart';
 
 import 'phone.dart';

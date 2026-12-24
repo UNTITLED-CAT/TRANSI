@@ -82,7 +82,7 @@ class ChainPlan {
       spare = math.min(spare, next.spare);
       if (isThrough(i)) {
         legs
-          ..[legs.length - 1] = (legs.last as Ride).upTo((next.legs.first as Ride).alight)
+          ..[legs.length - 1] = (legs.last as Ride).upTo(next.legs.first as Ride)
           ..addAll(next.legs.skip(1));
         continue;
       }
@@ -182,7 +182,7 @@ class ChainSolver {
 
   /// A tight change is worth to be five minutes slower.
   static Journey _best(List<Journey> ways, int Function(Journey) cost) {
-    int full(Journey j) => cost(j) + (j.spare < 120 ? 300 : 0);
+    int full(Journey j) => cost(j) + (j.spare < tightSpare ? 300 : 0);
     return ways.reduce((a, b) {
       final d = full(a) - full(b);
       return (d != 0 ? d < 0 : a.arrival - a.departure <= b.arrival - b.departure) ? a : b;

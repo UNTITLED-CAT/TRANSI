@@ -87,23 +87,6 @@ class Engine {
 
   ChainSolver _solver(Filters f, int now) => ChainSolver(_table, f.options, live: _fresh(now));
 
-  /// For each way with a change that may fail: how to go on then. Null where nothing is at risk.
-  List<Journey?> backups(List<Journey> ways, PlaceRef from, PlaceRef to, Filters filters, int now) {
-    final tracker = Tracker(_table, from.endpoint(index), to.endpoint(index), TrackOptions(search: filters.options));
-    return [
-      for (final w in ways)
-        if (w.transfers == 0 || w.spare >= 300)
-          null
-        else
-          tracker
-              .check(w, now, _fresh(now))
-              .changes
-              .where((c) => c.backup != null)
-              .fold<ChangeStatus?>(null, (a, c) => a == null || c.spare < a.spare ? c : a)
-              ?.backup,
-    ];
-  }
-
   List<Place> places(String text, double? lat, double? lon) => index.search(text, lat: lat, lon: lon, limit: 12);
 
   List<Run> vehicles(int now, double south, double west, double north, double east) =>

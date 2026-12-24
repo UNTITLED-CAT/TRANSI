@@ -41,8 +41,8 @@ void main() {
   });
 
   test('a delay eats the spare time', () {
-    expect(status('08:05', {'one': 3}).risk, Risk.safe);
-    expect(status('08:05', {'one': 4}).risk, Risk.tight);
+    expect(status('08:05', {'one': 2}).risk, Risk.safe);
+    expect(status('08:05', {'one': 3}).risk, Risk.tight, reason: 'less than three minutes are left');
     expect(status('08:05', {'one': 6}).risk, Risk.broken);
     expect(status('08:05', {'one': 6, 'x1': 5}).risk, Risk.safe, reason: 'the next one is late too');
   });

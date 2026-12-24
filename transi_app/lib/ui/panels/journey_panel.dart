@@ -10,6 +10,7 @@ import '../../logic/words.dart';
 import '../parts.dart';
 import '../shell.dart';
 import '../theme.dart';
+import '../way_card.dart';
 import '../transit_map.dart';
 import 'run_panel.dart';
 
@@ -131,7 +132,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
           const SizedBox(height: 14),
           Text('Есть быстрее', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          _OtherWay(s.faster!, s, TimeScale.of([s.faster!]), onTake: () => _take(s.faster!, following), main: false),
+          _OtherWay(s.faster!, s, onTake: () => _take(s.faster!, following), main: false),
         ],
         const SizedBox(height: 14),
         if (following)
@@ -286,11 +287,11 @@ class _JourneyPanelState extends State<JourneyPanel> {
   List<Widget> _ways(Follower f, TrackStatus s, bool following) {
     if (s.options.isEmpty) return const [Text('Других вариантов на ближайшие часы нет.')];
     // One best thing to do, and two more at most: this is read in a hurry.
-    final ways = s.options.take(3).toList(), scale = TimeScale.of(ways);
+    final ways = s.options.take(3).toList();
     return [
       for (final (i, w) in ways.indexed) ...[
         if (i > 0) const SizedBox(height: 10),
-        _OtherWay(w, s, scale, onTake: () => _take(w, following), main: i == 0),
+        _OtherWay(w, s, onTake: () => _take(w, following), main: i == 0),
       ],
     ];
   }
@@ -577,11 +578,10 @@ class _Dashes extends CustomPainter {
 }
 
 class _OtherWay extends StatelessWidget {
-  const _OtherWay(this.way, this.now, this.scale, {required this.onTake, required this.main});
+  const _OtherWay(this.way, this.now, {required this.onTake, required this.main});
 
   final Journey way;
   final TrackStatus now;
-  final TimeScale scale;
   final VoidCallback onTake;
   final bool main;
 
@@ -608,7 +608,7 @@ class _OtherWay extends StatelessWidget {
               style: const TextStyle(fontSize: 14.5, height: 1.4),
             ),
           const SizedBox(height: 9),
-          TimeBar(way, scale),
+          WayStrip(way),
           const SizedBox(height: 11),
           if (main)
             FilledButton(onPressed: onTake, child: const Text('Ехать так'))

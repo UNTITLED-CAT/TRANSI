@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:transit_core/transit_core.dart';
 
 import 'follower.dart';
@@ -9,6 +11,28 @@ String minutes(int seconds) {
   if (m < 60) return '$m мин';
   return m % 60 == 0 ? '${m ~/ 60} ч' : '${m ~/ 60} ч ${m % 60} мин';
 }
+
+/// How long it is from one time to the other as both are printed, without their seconds.
+String lasting(int from, int to) => minutes((to ~/ 60 - from ~/ 60) * 60);
+
+/// What a card says about the changes of a journey.
+enum SpareNote { walk, direct, enough, wait, tight }
+
+(SpareNote, String) spareNote(Journey j) {
+  if (j.rides.isEmpty) return (SpareNote.walk, 'Пешком');
+  if (j.transfers == 0) return (SpareNote.direct, 'Без пересадок');
+  final all = [for (var i = 1; i < j.rides.length; i++) (j.spareBefore(i), j.staysBefore(i).isNotEmpty)];
+  final least = all.map((c) => c.$1).reduce(math.min), tight = all.where((c) => c.$1 < tightSpare).length;
+  if (tight > 1) return (SpareNote.tight, '${transfersText(tight)} впритык');
+  final spare = least < 60 ? 'Запаса нет' : 'Запас ${all.length > 1 && tight == 0 ? 'от ' : ''}${minutes(least)}';
+  if (tight == 1) return (SpareNote.tight, spare);
+  // A pause is what the traveller wanted, not a wait.
+  final longest = all.fold(0, (a, c) => c.$2 ? a : math.max(a, c.$1));
+  return longest >= longWait ? (SpareNote.wait, 'Ждать ${minutes(longest)}') : (SpareNote.enough, spare);
+}
+
+/// From this many seconds to spare on a change is one where the traveller sits and waits.
+const longWait = 900;
 
 /// "800 м", "3 км"
 String kilometres(double metres) => metres < 950 ? '${(metres / 100).ceil() * 100} м' : '${(metres / 1000).round()} км';

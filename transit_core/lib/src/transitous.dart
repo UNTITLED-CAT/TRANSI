@@ -349,6 +349,8 @@ List<OnlineJourney> readPlan(Map<String, dynamic> answer, String from, String to
           0,
           1,
           [call(start), call(end)],
+          departure: start.departure,
+          arrival: end.arrival ?? end.departure,
         ),
         parts?[2] ?? '',
         int.tryParse(l['routeColor'] as String? ?? '', radix: 16),

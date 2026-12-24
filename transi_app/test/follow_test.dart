@@ -15,9 +15,9 @@ import 'package:transi/ui/panels/journey_panel.dart';
 import 'package:transi/ui/panels/map_panel.dart';
 import 'package:transi/ui/panels/run_panel.dart';
 import 'package:transi/ui/panels/station_panel.dart';
-import 'package:transi/ui/panels/ways_panel.dart';
 import 'package:transi/ui/parts.dart';
 import 'package:transi/ui/transit_map.dart';
+import 'package:transi/ui/way_card.dart';
 import 'package:transit_core/transit_core.dart';
 
 import 'fake_transitous.dart';

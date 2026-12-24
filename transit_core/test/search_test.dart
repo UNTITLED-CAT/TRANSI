@@ -250,4 +250,37 @@ void main() {
       expect(time, j.arrival);
     }
   });
+
+  test('every change knows its own spare time, with the delays', () {
+    final t = karlsruhe(), from = localTime(2026, 12, 28, 8), day = t.dayIndex('20261228');
+    // Every second trip is late.
+    final live = LiveState(from, {
+      for (var trip = 0; trip < t.tripIds.length; trip += 2)
+        if (t.runsOn(trip, day))
+          trip << 6 | day: () {
+            final n = t.patterns[t.patternIndexOf(trip << 6)].length;
+            final late = Int32List(n)..fillRange(0, n, 60 * (trip % 5));
+            return RunLive(late, late, Uint8List(n));
+          }(),
+    });
+    final ix = PlaceIndex(t);
+    Endpoint at(String name) => ix.search(name).first.endpoint(t);
+    final router = Router(Network.build(t, from, from + 6 * 3600, live: live));
+    var changes = 0, late = 0;
+    for (final (a, b) in [('Karlsruhe Ebertstraße', 'Stuttgart Hbf'), ('Neureut Kirchfeld', 'Durlach Turmberg')]) {
+      for (final j in router.search(at(a), at(b), from, from + 2 * 3600)) {
+        for (final r in j.rides) {
+          final l = live[r.run];
+          expect(r.departure, r.from.departure + (l?.departure[r.board] ?? 0));
+          expect(r.arrival, r.to.arrival + (l?.arrival[r.alight] ?? 0));
+          if (r.departure != r.from.departure) late++;
+        }
+        if (j.transfers == 0) continue;
+        final all = [for (var i = 1; i < j.rides.length; i++) j.spareBefore(i)];
+        expect(all.reduce(min), j.spare);
+        changes += all.length;
+      }
+    }
+    expect([changes, late], everyElement(greaterThan(3)));
+  });
 }

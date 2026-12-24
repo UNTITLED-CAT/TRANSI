@@ -14,9 +14,9 @@ import '../parts.dart';
 import '../picker_page.dart';
 import '../shell.dart';
 import '../theme.dart';
+import '../way_card.dart';
 import '../time_sheet.dart';
 import 'journey_panel.dart';
-import 'ways_panel.dart';
 
 /// A trip that the traveller puts together: places in their order, pauses, and rides that are
 /// chosen by hand. The phone finds the rest around them.
@@ -414,7 +414,6 @@ class _ChoicesState extends State<_Choices> {
   @override
   Widget build(BuildContext context) {
     final d = widget.draft, i = widget.link, ways = _ways, present = widget.present;
-    final scale = ways == null || ways.isEmpty ? null : TimeScale.of(ways);
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: .75,
@@ -459,16 +458,14 @@ class _ChoicesState extends State<_Choices> {
               child: Text('На это время ничего нет.', textAlign: TextAlign.center),
             )
           else
-            for (final w in ways)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: WayCard(
-                  w,
-                  scale!,
-                  chosen: present != null && _key(w) == _key(present),
-                  onTap: () => Navigator.pop(context, (w,)),
-                ),
-              ),
+            WayList(
+              ways,
+              back:
+                  Theme.of(context).bottomSheetTheme.modalBackgroundColor ??
+                  Theme.of(context).colorScheme.surfaceContainerLow,
+              isChosen: (w) => present != null && _key(w) == _key(present),
+              onTap: (w) => Navigator.pop(context, (w,)),
+            ),
           Center(
             child: TextButton.icon(
               onPressed: ways == null ? null : () => _more(later: true),

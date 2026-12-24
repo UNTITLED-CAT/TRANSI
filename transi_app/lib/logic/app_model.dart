@@ -321,11 +321,6 @@ class AppModel extends ChangeNotifier {
   static List<List<Journey>> Function(Engine) _next(List<SavedTrip> trips, List<int> from, Filters f) =>
       (e) => e.next(trips, from, f);
 
-  Future<List<Journey?>> backups(List<Journey> ways, PlaceRef from, PlaceRef to) =>
-      engine.ask(_backups(ways, from, to, store.filters, now()));
-  static List<Journey?> Function(Engine) _backups(List<Journey> ways, PlaceRef from, PlaceRef to, Filters f, int now) =>
-      (e) => e.backups(ways, from, to, f, now);
-
   /// Who runs a ride. Null when the phone does not have it.
   String? operatorOf(Ride r) => r.run < 0 ? null : table.patternOf(r.run).line.operator;
 
