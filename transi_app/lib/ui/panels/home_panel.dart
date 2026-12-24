@@ -8,6 +8,7 @@ import '../parts.dart';
 import '../settings_page.dart';
 import '../shell.dart';
 import '../theme.dart';
+import 'ways_panel.dart' show chainText, openChain;
 
 /// The trips that are made often, with the time to set out, and the stations with a star.
 class HomePanel extends StatelessWidget {
@@ -42,6 +43,18 @@ class HomePanel extends StatelessWidget {
         else
           _NextTrip(trips.first, next[trips.first]),
         for (final t in trips.skip(1)) ...[_TripRow(t, next[t]), const Divider(height: 1)],
+        if (m.store.chains.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Text('Поездки по частям', style: title),
+          for (final c in m.store.chains)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(shortName(c.places.last.name), style: const TextStyle(fontWeight: FontWeight.w500)),
+              subtitle: Text(chainText(c), style: Theme.of(context).textTheme.bodySmall),
+              trailing: const Icon(Icons.chevron_right, color: Hue.soft),
+              onTap: () => openChain(context, c),
+            ),
+        ],
         if (m.store.stations.isNotEmpty) ...[
           const SizedBox(height: 18),
           Text('Мои станции', style: title),

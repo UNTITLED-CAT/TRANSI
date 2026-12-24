@@ -16,13 +16,14 @@ import 'run_panel.dart';
 /// One journey as a ribbon, to look at or under way. The same panel says what to do when a
 /// change fails.
 class JourneyPanel extends StatefulWidget {
-  const JourneyPanel(Journey this.journey, PlaceRef this.from, PlaceRef this.to, {super.key});
+  const JourneyPanel(Journey this.journey, PlaceRef this.from, PlaceRef this.to, {this.fromChain = false, super.key});
 
   /// The journey under way, whatever its plan is at the moment.
-  const JourneyPanel.followed({super.key}) : journey = null, from = null, to = null;
+  const JourneyPanel.followed({super.key}) : journey = null, from = null, to = null, fromChain = false;
 
   final Journey? journey;
   final PlaceRef? from, to;
+  final bool fromChain;
 
   @override
   State<JourneyPanel> createState() => _JourneyPanelState();
@@ -120,7 +121,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
               if (day != 'сегодня') day,
               'выезд ${clock(s.journey.departure)}',
               'в пути ${minutes(s.arrival - s.journey.departure)}',
-              transfersText(s.journey.transfers),
+              changesText(s.journey),
             ].join(', '),
             style: small.copyWith(fontSize: 14.5),
           ),
@@ -135,12 +136,21 @@ class _JourneyPanelState extends State<JourneyPanel> {
         const SizedBox(height: 14),
         if (following)
           ..._answers(f, s)
-        else if (!gone)
+        else if (!gone) ...[
+          Center(
+            child: TextButton.icon(
+              onPressed: () =>
+                  widget.fromChain ? shell.back() : shell.push(ChainView.of(s.journey, widget.from!, widget.to!)),
+              icon: const Icon(Icons.tune, size: 19),
+              label: const Text('Изменить по частям'),
+            ),
+          ),
           Text(
             'Приложение можно закрыть: придёт уведомление, когда пора выходить или пересадка под угрозой.',
             textAlign: TextAlign.center,
             style: small,
           ),
+        ],
       ],
     );
   }
@@ -455,7 +465,7 @@ class _Margin extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = change, tight = c.risk != Risk.safe, ink = tight ? Hue.warnText : Hue.text;
+    final c = change, stay = c.stays.firstOrNull, tight = c.risk != Risk.safe, ink = tight ? Hue.warnText : Hue.text;
     final left = c.spare < 0 ? 0 : c.spare, total = c.needed + left;
     final b = c.backup, small = Theme.of(context).textTheme.bodySmall!;
     return Column(
@@ -475,17 +485,23 @@ class _Margin extends StatelessWidget {
                 spacing: 10,
                 children: [
                   Text(
-                    tight ? 'Впритык: ${spareText(c)}' : 'Запас ${minutes(left)}',
+                    tight
+                        ? 'Впритык: ${spareText(c)}'
+                        : (stay == null
+                              ? 'Запас ${minutes(left)}'
+                              : 'Пауза ${minutes(pauseOf(c))}: ${shortName(stay.place)}'),
                     style: TextStyle(fontWeight: FontWeight.w700, color: ink),
                   ),
                   Text(
-                    'идти ${minutes(c.needed)}${to == null ? '' : ' на путь $to'}',
+                    stay == null
+                        ? 'идти ${minutes(c.needed)}${to == null ? '' : ' на путь $to'}'
+                        : 'не меньше ${minutes(stay.seconds)}',
                     style: small.copyWith(color: ink, fontSize: 14),
                   ),
                 ],
               ),
               const SizedBox(height: 7),
-              // The way on foot against the time that remains.
+              // What is needed against the time that remains.
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
                 child: SizedBox(

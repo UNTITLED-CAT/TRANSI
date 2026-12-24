@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:transit_core/transit_core.dart';
 
 import 'cells.dart';
+import 'chain.dart';
 import 'data.dart';
 import 'online.dart';
 
@@ -77,6 +78,15 @@ class Engine {
     ].take(_each).toList();
   }
 
+  /// The rides of a chain, found around those that were chosen by hand.
+  ChainPlan chain(Draft d, int now, Filters filters) => _solver(filters, now).solve(chainOf(d, now, index));
+
+  /// The ways of one link of a chain that leave between two moments.
+  List<Journey> choices(Draft d, int link, int from, int until, int now, Filters filters) =>
+      _solver(filters, now).choices(chainOf(d, now, index), link, from, until);
+
+  ChainSolver _solver(Filters f, int now) => ChainSolver(_table, f.options, live: _fresh(now));
+
   /// For each way with a change that may fail: how to go on then. Null where nothing is at risk.
   List<Journey?> backups(List<Journey> ways, PlaceRef from, PlaceRef to, Filters filters, int now) {
     final tracker = Tracker(_table, from.endpoint(index), to.endpoint(index), TrackOptions(search: filters.options));
@@ -107,6 +117,15 @@ class Engine {
 
   LiveState _fresh(int now) => live.isFresh(now) ? live : const LiveState.none();
 }
+
+/// A draft with the stops of its places.
+Chain chainOf(Draft d, int now, PlaceIndex index) => Chain(
+  [for (final p in d.places) p.endpoint(index)],
+  d.time ?? now,
+  stays: d.stays,
+  pins: d.pins,
+  arrive: d.arrive && d.time != null,
+);
 
 /// The door to the [Engine]. Requests are functions; they must not hold on to the screen.
 abstract class EngineDoor {

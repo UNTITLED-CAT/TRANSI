@@ -10,6 +10,9 @@ String minutes(int seconds) {
   return m % 60 == 0 ? '${m ~/ 60} ч' : '${m ~/ 60} ч ${m % 60} мин';
 }
 
+/// "800 м", "3 км"
+String kilometres(double metres) => metres < 950 ? '${(metres / 100).ceil() * 100} м' : '${(metres / 1000).round()} км';
+
 /// "сейчас", "через 5 мин", or nothing when it has left.
 String until(int time, int now) {
   final left = time - now;
@@ -30,6 +33,16 @@ String transfersText(int n) => switch (n) {
   < 5 => '$n пересадки',
   _ => '$n пересадок',
 };
+
+/// "1 пересадка, 1 пауза". Where the traveller wants to stay for a while, it is no change.
+String changesText(Journey j) {
+  final pauses = [for (var i = 1; i < j.rides.length; i++) j.staysBefore(i).length].where((n) => n > 0).length;
+  final changes = j.transfers - pauses;
+  return [
+    if (changes > 0 || pauses == 0) transfersText(changes),
+    if (pauses > 0) pauses == 1 ? '1 пауза' : (pauses < 5 ? '$pauses паузы' : '$pauses пауз'),
+  ].join(', ');
+}
 
 /// Without the name of the city, which every stop there carries.
 String shortName(String full) {
@@ -114,7 +127,7 @@ int _day(int time) => (time + localOffset(time)) ~/ 86400;
       '$line: выйти в ${clock(r.arrival)}, $off${track(s.current, leaving: false)}',
       change == null
           ? '${_first(delayText(r.arrivalDelay, live: r.live))}, $there'
-          : 'Дальше ${s.rides[change.index + 1].ride.line} в ${clock(change.departure)}${track(change.index + 1, leaving: true)}, ${spareText(change)}. ${_first(there)}',
+          : '${pauseText(change)}Дальше ${s.rides[change.index + 1].ride.line} в ${clock(change.departure)}${track(change.index + 1, leaving: true)}, ${spareText(change)}. ${_first(there)}',
     );
   }
   if (s.current >= s.rides.length - 1 && now >= s.rides.last.arrival) return ('Пешком до $goal', _first(there));
@@ -146,7 +159,15 @@ int _day(int time) => (time + localOffset(time)) ~/ 86400;
   if (s.current >= s.rides.length - 1 && now >= s.rides.last.arrival) {
     return (lead: 'На месте в ${clock(s.arrival)}', deed: 'Пешком до $goal', left: left(s.arrival));
   }
-  final first = s.journey.legs.first, walk = s.stage == Stage.before && first is Walk ? first.seconds : 0;
+  final pause = s.journey.staysBefore(s.current).lastOrNull;
+  final walk = s.stage == Stage.before || pause != null ? s.journey.walkTo(s.current) : 0;
+  if (pause != null && now < r.departure - walk - 60) {
+    return (
+      lead: 'Дальше ${r.ride.line} в ${clock(r.departure)}${track(r, r.ride.board)}',
+      deed: 'Пауза до ${clock(r.departure - walk)}: ${shortName(pause.place)}',
+      left: left(r.departure - walk),
+    );
+  }
   if (walk >= 60 && now < r.departure - walk) {
     return (
       lead: '${r.ride.line} в ${clock(r.departure)}${track(r, r.ride.board)}',
@@ -161,6 +182,12 @@ int _day(int time) => (time + localOffset(time)) ~/ 86400;
   );
 }
 
+/// "Пауза 40 мин. ", or nothing where the traveller only changes.
+String pauseText(ChangeStatus c) => c.stays.isEmpty ? '' : 'Пауза ${minutes(pauseOf(c))}. ';
+
+/// How long the pause gets as things stand, in seconds.
+int pauseOf(ChangeStatus c) => c.stays.fold(0, (sum, s) => sum + s.seconds) + (c.spare < 0 ? 0 : c.spare);
+
 String spareText(ChangeStatus c) {
   final m = (c.spare / 60).floor();
   return m < 0 ? 'не хватает ${minutes(-c.spare + 59)}' : (m == 0 ? 'запаса нет' : 'запас $m мин');
@@ -171,6 +198,7 @@ String brokenTitle(TrackStatus s) {
   if (off != null) return '${off.ride.line} в ${clock(off.ride.from.departure)} отменён';
   final c = s.changes.where((c) => c.risk == Risk.broken).firstOrNull;
   if (c == null) return '${s.rides[s.current].ride.line} уже ушёл';
+  if (c.stays.firstOrNull case final stay?) return 'Не успеть после паузы: ${shortName(stay.place)}';
   return 'Пересадка сорвётся: ${shortName(s.rides[c.index].ride.to.name)}';
 }
 
@@ -181,7 +209,7 @@ String brokenTitle(TrackStatus s) {
   final r = n.ride, track = n.platform == null ? '' : ', путь ${n.platform}';
   return switch (n.kind) {
     NoticeKind.leave => (
-      'Выходите в ${clock(r!.departure - _walkBefore(n.status))}: ${r.ride.line} в ${clock(r.departure)}$track',
+      'Выходите в ${clock(r!.departure - n.status.journey.walkTo(n.status.current))}: ${r.ride.line} в ${clock(r.departure)}$track',
       '${shortName(r.ride.from.name)}, ${delayText(r.departureDelay, live: r.live)}.',
     ),
     NoticeKind.getOff => ('Скоро выходить: ${shortName(r!.ride.to.name)}', _afterGettingOff(n.status, r, track)),
@@ -196,7 +224,7 @@ String brokenTitle(TrackStatus s) {
           : 'Можно так: ${lines(way)}. На месте в ${clock(way.arrival)}.',
     ),
     NoticeKind.tight => (
-      'Пересадка впритык: ${spareText(n.change!)}',
+      '${n.change!.stays.isEmpty ? 'Пересадка' : 'Пауза'} впритык: ${spareText(n.change!)}',
       way == null ? 'Запасного варианта нет.' : 'Если не успеть: ${lines(way)}, на месте в ${clock(way.arrival)}.',
     ),
     NoticeKind.recovered => ('План снова держится', 'На месте в ${clock(n.status.arrival)}.'),
@@ -205,15 +233,12 @@ String brokenTitle(TrackStatus s) {
   };
 }
 
-/// Seconds on foot to the first stop.
-int _walkBefore(TrackStatus s) => switch (s.journey.legs.first) {
-  final Walk w => w.seconds,
-  _ => 0,
-};
-
 String _afterGettingOff(TrackStatus s, RideStatus r, String track) {
   final next = s.rides.indexOf(r) + 1, there = 'Прибытие в ${clock(r.arrival)}$track.';
   if (next >= s.rides.length) return there;
+  if (s.journey.staysBefore(next).firstOrNull case final stay?) {
+    return '$there Там пауза: ${shortName(stay.place)}. Потом ${s.rides[next].ride.line} в ${clock(s.rides[next].departure)}.';
+  }
   return '$there Дальше ${s.rides[next].ride.line} в ${clock(s.rides[next].departure)}.';
 }
 

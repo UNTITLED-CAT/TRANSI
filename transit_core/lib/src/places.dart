@@ -98,11 +98,50 @@ class PlaceIndex {
 
   static String _fold(String name) => fold(name);
 
+  /// The main stations, each with the word that its name begins with: the town. In some networks the
+  /// stops do not name their town, "Schlossplatz" is one in Stuttgart.
+  late final Map<Place, String> _main = {
+    for (final (i, p) in places.indexed)
+      if (_names[i].any((n) => n.endsWith(' hbf'))) p: fold(p.name).split(' ').first,
+  };
+
+  /// Farther from its main station than this no stop is taken for one of a town, in metres.
+  static const _townRadius = 12000;
+
+  /// The towns that a place may be in, by its number.
+  late final _towns = [
+    for (final p in places)
+      [
+        for (final MapEntry(key: m, value: word) in _main.entries)
+          if (distance(p.lat, p.lon, m.lat, m.lon) < _townRadius) word,
+      ],
+  ];
+
+  /// The main station that is nearest to a place, and how far it is in metres. Null when there is
+  /// none near, or for the station itself.
+  (Place, double)? mainStation(Place place) {
+    var least = _townRadius.toDouble();
+    Place? main;
+    for (final m in _main.keys) {
+      final d = distance(place.lat, place.lon, m.lat, m.lon);
+      if (d < least) (least, main) = (d, m);
+    }
+    return main == null || main == place ? null : (main, least);
+  }
+
   static double _mean(List<int> stops, List<double> of) => stops.fold(0.0, (sum, s) => sum + of[s]) / stops.length;
 
   final Timetable table;
   final places = <Place>[];
   final _names = <Set<String>>[];
+
+  /// The words of each name, and all of them as one at the end.
+  late final _words = [
+    for (final names in _names)
+      [
+        for (final n in names) [...n.split(' '), n.replaceAll(' ', '')],
+      ],
+  ];
 
   /// The words of each name that tell it apart from others.
   final _cores = <List<Set<String>>>[];
@@ -124,14 +163,17 @@ class PlaceIndex {
   List<Place> search(String query, {double? lat, double? lon, int limit = 8}) {
     final q = fold(query).split(' ').where((w) => w.isNotEmpty).toList();
     if (q.isEmpty) return const [];
-    final scored = <(double, Place)>[];
+    final scored = <(double, Place)>[], known = <String, Map<String, double>>{};
+    double alike(String a, String b) => (known[a] ??= {})[b] ??= _alike(a, b);
     for (var i = 0; i < places.length; i++) {
-      final match = _names[i].map((n) => _score(q, n)).reduce(math.max);
+      final match = _words[i].map((n) => _score(q, n, _towns[i], alike)).reduce(math.max);
       if (match < 0.62) continue;
       final p = places[i];
       var score = match * 10 + math.log(p.calls + 1) * 0.25;
       // The name says no more than was asked: "Durlach" is the station, not a street there.
-      if (_cores[i].any((c) => c.every((w) => q.any((x) => _alike(x, w) > 0.6)))) score += 1;
+      if (_cores[i].any((c) => c.every((w) => q.any((x) => alike(x, w) > 0.6)))) score += 1;
+      // Only the town was asked for.
+      if (_main[p] case final town? when q.every((w) => alike(w, town) > 0.6)) score += 3;
       if (lat != null && lon != null) score -= math.min(2.5, distance(lat, lon, p.lat, p.lon) / 20000);
       scored.add((score, p));
     }
@@ -139,22 +181,32 @@ class PlaceIndex {
     return [for (final s in scored.take(limit)) s.$2];
   }
 
-  /// 1 when every word is found, less for misspelt words.
-  static double _score(List<String> query, String name) {
-    final words = name.split(' ');
-    var sum = 0.0;
+  /// 1 when every word is found, less for misspelt words. The town may be asked for where only the
+  /// place itself is named.
+  static double _score(
+    List<String> query,
+    List<String> words,
+    List<String> towns,
+    double Function(String, String) alike,
+  ) {
+    var sum = 0.0, own = false, inTown = false;
     for (final q in query) {
       var best = 0.0;
       for (final w in words) {
-        best = math.max(best, _alike(q, w));
+        best = math.max(best, alike(q, w));
+      }
+      if (best >= 0.62) own = true;
+      if (best < 0.62 && towns.isNotEmpty) {
+        final town = towns.map((t) => alike(q, t)).reduce(math.max) * 0.9;
+        if (town > 0.62) (best, inTown) = (town, true);
       }
       sum += best;
     }
     // "europa plac" and "europaplatz": compare without the gaps too.
     final joined = query.join();
-    var best = sum / query.length;
-    for (final w in [...words, words.join()]) {
-      best = math.max(best, _alike(joined, w));
+    var best = inTown && !own ? 0.0 : sum / query.length;
+    for (final w in words) {
+      best = math.max(best, alike(joined, w));
     }
     return best;
   }

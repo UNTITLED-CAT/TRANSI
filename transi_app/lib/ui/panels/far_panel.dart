@@ -68,7 +68,8 @@ class FarPanel extends StatelessWidget {
     for (final (i, leg) in w.legs.indexed) {
       final last = i == w.legs.length - 1;
       switch (leg) {
-        case Walk(:final seconds) when seconds < 60 || i > 0 && !last:
+        case Stay() || Walk(seconds: < 60):
+        case Walk() when i > 0 && !last:
           break;
         case Walk(:final seconds, to: final goal):
           out.add(

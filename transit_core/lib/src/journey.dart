@@ -28,6 +28,16 @@ class Walk extends Leg {
   final String from, to;
 }
 
+/// Time that the traveller wants to spend at a place on the way. When a train before it is late,
+/// the pause gets shorter, down to [seconds]: only then the ride after it is in danger.
+class Stay extends Leg {
+  const Stay(this.seconds, this.place, this.lat, this.lon);
+
+  final int seconds;
+  final String place;
+  final double lat, lon;
+}
+
 class Ride extends Leg {
   Ride(this.run, this.tripId, this.date, this.line, this.mode, this.headsign, this.board, this.alight, this.calls);
 
@@ -63,6 +73,9 @@ class Ride extends Leg {
 
   /// Every stop of the trip, not only the part that is ridden: the way out may lie further on.
   final List<Call> calls;
+
+  /// The same ride with another stop to get off.
+  Ride upTo(int alight) => Ride(run, tripId, date, line, mode, headsign, board, alight, calls);
 
   Call get from => calls[board];
   Call get to => calls[alight];
@@ -130,21 +143,27 @@ class Ride extends Leg {
 
 /// A way from door to door.
 class Journey {
-  Journey(this.legs, this.departure, this.arrival, {this.spare = noChange});
+  Journey(this.legs, this.departure, this.arrival, {this.spare = noChange, this.picked = false});
 
   factory Journey.fromJson(Map<String, dynamic> j) => Journey(
     [
       for (final l in j['legs'] as List<dynamic>)
         if (l case {'walk': final int s, 'from': final String a, 'to': final String b})
           Walk(s, a, b)
+        else if (l case {'stay': final int s, 'at': final String at, 'y': final num y, 'x': final num x})
+          Stay(s, at, y.toDouble(), x.toDouble())
         else
           Ride.fromJson(l as Map<String, dynamic>),
     ],
     j['departure'] as int,
     j['arrival'] as int,
+    picked: j['picked'] as bool? ?? false,
   );
 
   final List<Leg> legs;
+
+  /// The traveller chose some of the rides by hand, so a faster way is not what they look for.
+  final bool picked;
 
   /// Leaving the start and reaching the goal, with the delays known when it was found.
   final int departure, arrival;
@@ -159,18 +178,37 @@ class Journey {
   String get startName => switch (legs.first) {
     Walk(:final from) => from,
     Ride(:final from) => from.name,
+    Stay(:final place) => place,
   };
+
+  /// Ride [i] and what comes before it since the ride before that one.
+  Iterable<Leg> _before(int i) {
+    final at = legs.indexOf(rides[i]);
+    return legs.take(at).toList().reversed.takeWhile((l) => l is! Ride);
+  }
+
+  /// Seconds on foot to ride [i] from where the traveller sets out for it: the start of the
+  /// journey, a pause, or the ride before.
+  int walkTo(int i) => _before(i).takeWhile((l) => l is Walk).fold(0, (sum, l) => sum + (l as Walk).seconds);
+
+  /// The pauses between ride [i] and the one before it, in their order.
+  List<Stay> staysBefore(int i) => _before(i).whereType<Stay>().toList().reversed.toList();
+
+  late final List<Stay> stays = [...legs.whereType<Stay>()];
+
   int get transfers => rides.isEmpty ? 0 : rides.length - 1;
   int get walking => legs.fold(0, (sum, l) => sum + (l is Walk ? l.seconds : 0));
 
   Map<String, Object> toJson() => {
     'departure': departure,
     'arrival': arrival,
+    if (picked) 'picked': true,
     'legs': [
       for (final l in legs)
         switch (l) {
           Walk() => {'walk': l.seconds, 'from': l.from, 'to': l.to},
           Ride() => l.toJson(),
+          Stay() => {'stay': l.seconds, 'at': l.place, 'y': l.lat, 'x': l.lon},
         },
     ],
   };
@@ -183,6 +221,6 @@ class Journey {
       if (leg == null) return null;
       out.add(leg);
     }
-    return Journey(out, departure, arrival, spare: spare);
+    return Journey(out, departure, arrival, spare: spare, picked: picked);
   }
 }

@@ -8,8 +8,10 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:material_ui/material_ui.dart';
 import 'package:transit_core/transit_core.dart';
 
+import '../logic/chain.dart';
 import '../logic/data.dart';
 import 'over_map.dart';
+import 'panels/chain_panel.dart';
 import 'panels/far_panel.dart';
 import 'panels/home_panel.dart';
 import 'panels/journey_panel.dart';
@@ -95,6 +97,26 @@ class WaysView extends View {
   Widget panel() => WaysPanel(from, to, time: time, arrive: arrive);
 }
 
+/// A trip that the traveller puts together out of parts.
+class ChainView extends View {
+  const ChainView(this.draft) : links = null;
+
+  /// The parts of a journey that was found.
+  ChainView.of(Journey journey, PlaceRef from, PlaceRef to) : this._(Draft.of(journey, from, to));
+  ChainView._((Draft, List<Journey>) parts) : draft = parts.$1, links = parts.$2;
+
+  final Draft draft;
+
+  /// The ways to begin with. Null: they have to be found.
+  final List<Journey>? links;
+
+  @override
+  double get height => Shell.full;
+
+  @override
+  Widget panel() => ChainPanel(draft, links: links);
+}
+
 /// A way that was found online, beyond the region on the phone.
 class FarView extends View {
   const FarView(this.journey, this.from, this.to);
@@ -111,13 +133,16 @@ class FarView extends View {
 
 /// A journey that is looked at.
 class JourneyView extends View {
-  const JourneyView(this.journey, this.from, this.to);
+  const JourneyView(this.journey, this.from, this.to, {this.fromChain = false});
 
   final Journey journey;
   final PlaceRef from, to;
 
+  /// The parts that it was put together from lie under it.
+  final bool fromChain;
+
   @override
-  Widget panel() => JourneyPanel(journey, from, to);
+  Widget panel() => JourneyPanel(journey, from, to, fromChain: fromChain);
 }
 
 /// The journey under way. There is one, and it stands in the section of the trips.

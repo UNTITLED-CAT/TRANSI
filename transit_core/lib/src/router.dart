@@ -206,8 +206,9 @@ class Router {
   }
 
   /// The best ways for one who leaves [start] at one given moment.
-  List<Journey> leaving(Endpoint start, Endpoint goal, int time) {
+  List<Journey> leaving(Endpoint start, Endpoint goal, int time, {Run? without}) {
     _reset();
+    _without = without;
     final access = _walks(start);
     access.forEach((s, walk) {
       _ready[s] = time - net.base + walk;

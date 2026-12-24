@@ -37,13 +37,16 @@ class RideStatus {
 
 /// The change between ride [index] and the next one.
 class ChangeStatus {
-  ChangeStatus(this.index, this.arrival, this.departure, this.needed, this.risk, this.backup);
+  ChangeStatus(this.index, this.arrival, this.departure, this.needed, this.risk, this.backup, {this.stays = const []});
 
   final int index;
   final int arrival, departure;
 
-  /// Seconds needed to get from one to the other.
+  /// Seconds needed to get from one to the other, with the pauses that the traveller wants.
   final int needed;
+
+  /// The pauses there. They come out as long as the timetable allows, but not shorter.
+  final List<Stay> stays;
   final Risk risk;
 
   /// The way on if this change fails. Kept ready while everything still works.
@@ -114,11 +117,14 @@ class TrackOptions {
 /// Follows a journey. It has no clock and no network code: the caller passes the time and
 /// the live data, on the phone or on a server. Use one tracker per followed journey.
 class Tracker {
-  Tracker(this.table, this.start, this.goal, [this.options = const TrackOptions()]);
+  Tracker(this.table, this.start, this.goal, [this.options = const TrackOptions(), this.placeOf]);
 
   final Timetable table;
   final Endpoint start, goal;
   final TrackOptions options;
+
+  /// Finds the stops where the traveller makes a pause. Null: all that are near.
+  final Endpoint Function(Stay)? placeOf;
 
   Network? _net;
 
@@ -150,7 +156,7 @@ class Tracker {
     }
     final fresh = live.isFresh(now) ? live : const LiveState.none();
     final rides = [for (final r in plan.rides) _status(r, fresh)];
-    final needed = [for (final w in _changeWalks(plan)) w + options.search.extraTransferTime];
+    final needed = [for (var i = 1; i < rides.length; i++) _needed(plan, i) + options.search.extraTransferTime];
     final arrival = rides.last.arrival + _lastWalk(plan);
 
     bool fails(int i) {
@@ -197,8 +203,10 @@ class Tracker {
       // Missing the change means to be a second too late for it.
       var late = b.cancelled ? a.arrival : math.max(a.arrival, a.arrival + spare + 1);
       if (i < at) late = math.max(late, now);
-      final ways = a.cancelled ? const <Journey>[] : _onward(net, a.ride.to, late, without: b.ride.run);
-      changes.add(ChangeStatus(i, a.arrival, b.departure, needed[i], r, ways.firstOrNull));
+      final ways = a.cancelled ? const <Journey>[] : _after(net, plan, i, late, without: b.ride.run);
+      changes.add(
+        ChangeStatus(i, a.arrival, b.departure, needed[i], r, ways.firstOrNull, stays: plan.staysBefore(i + 1)),
+      );
     }
 
     // What can be done from here.
@@ -217,7 +225,9 @@ class Tracker {
       arrival,
       risk,
       risk == Risk.safe ? const [] : ways.take(3).toList(),
-      risk != Risk.broken && faster != null && faster.arrival <= arrival - options.fasterBy ? faster : null,
+      !plan.picked && risk != Risk.broken && faster != null && faster.arrival <= arrival - options.fasterBy
+          ? faster
+          : null,
       live.age(now),
     );
   }
@@ -236,25 +246,85 @@ class Tracker {
     );
   }
 
-  static List<int> _changeWalks(Journey j) {
-    final out = <int>[];
-    var walk = 0, started = false;
-    for (final l in j.legs) {
-      if (l is Walk) {
-        walk += l.seconds;
-      } else {
-        if (started) out.add(math.max(walk, Timetable.sameStop));
-        started = true;
-        walk = 0;
-      }
-    }
-    return out;
+  /// Seconds that the legs between two rides take, or those after the last one.
+  static int _length(Iterable<Leg> legs) => legs.fold(
+    0,
+    (sum, l) =>
+        sum +
+        switch (l) {
+          Walk(:final seconds) || Stay(:final seconds) => seconds,
+          Ride() => 0,
+        },
+  );
+
+  /// The legs after ride [i], up to the next one.
+  static Iterable<Leg> _gap(Journey j, int i) =>
+      j.legs.skip(j.legs.indexOf(j.rides[i]) + 1).takeWhile((l) => l is! Ride);
+
+  static int _needed(Journey j, int i) => math.max(_length(_gap(j, i - 1)), Timetable.sameStop);
+
+  static int _lastWalk(Journey j) => _length(_gap(j, j.rides.length - 1));
+
+  Endpoint _place(Stay s) => placeOf?.call(s) ?? Endpoint.at(table, s.place, s.lat, s.lon);
+
+  /// Where a way has to lead next: to the first of the pauses that lie ahead, or to the goal.
+  Endpoint _target(List<Stay> ahead) => ahead.isEmpty ? goal : _place(ahead.first);
+
+  /// Leads ways that end at the first of the pauses on to the goal, by way of the others.
+  /// Nobody leaves before [now].
+  List<Journey> _beyond(Network net, List<Journey> heads, List<Stay> ahead, int now, {Run? without}) {
+    if (ahead.isEmpty) return heads;
+    final stay = ahead.first, place = _place(stay), rest = ahead.sublist(1), router = Router(net, options.search);
+    return _sorted([
+      for (final head in heads.take(2))
+        for (final tail in _beyond(
+          net,
+          [
+            ..._sorted([
+              ...router.leaving(
+                place,
+                _target(rest),
+                math.max(now, head.arrival + stay.seconds + options.search.extraTransferTime),
+                without: without,
+              ),
+              ?_onFoot(place, _target(rest), math.max(now, head.arrival + stay.seconds)),
+            ]).take(1),
+          ],
+          rest,
+          now,
+        ))
+          Journey(
+            [...head.legs, stay, ...tail.legs],
+            head.departure,
+            tail.arrival,
+            spare: math.min(head.spare, tail.spare),
+          ),
+    ]);
   }
 
-  static int _lastWalk(Journey j) {
-    final l = j.legs.last;
-    return l is Walk ? l.seconds : 0;
+  /// The way without any ride, when it is not too long.
+  Journey? _onFoot(Endpoint from, Endpoint to, int time) {
+    final walk = options.search.walk(walkTime(distance(from.lat, from.lon, to.lat, to.lon)));
+    return walk > options.search.maxWalk ? null : Journey([Walk(walk, from.name, to.name)], time, time + walk);
   }
+
+  /// Ways on for one who gets out of ride [i] of the plan at [time]. Pauses are kept, except for
+  /// what is over of them [now].
+  List<Journey> _after(Network net, Journey plan, int i, int time, {int now = 0, Run? without}) {
+    final gap = _gap(plan, i), ahead = _ahead(plan, i), at = plan.rides[i].to;
+    if (!gap.any((l) => l is Stay)) {
+      final target = _target(ahead);
+      return _beyond(net, _onward(net, at, target, math.max(now, time), without: without), ahead, now);
+    }
+    final walk = _length(gap.takeWhile((l) => l is Walk));
+    final there = Journey([if (walk > 0) Walk(walk, at.name, ahead.first.place)], time, time + walk);
+    return _beyond(net, [there], ahead, now, without: without);
+  }
+
+  /// The pauses that come after ride [i] of the plan.
+  static List<Stay> _ahead(Journey plan, int i) => [
+    ...plan.legs.skip(i < 0 ? 0 : plan.legs.indexOf(plan.rides[i]) + 1).whereType<Stay>(),
+  ];
 
   Network _network(LiveState live, int now, int until) {
     final n = _net;
@@ -280,8 +350,8 @@ class Tracker {
       if (!all.any((o) => o.transfers < w.transfers && o.arrival <= w.arrival)) w,
   ]..sort((a, b) => a.arrival != b.arrival ? a.arrival - b.arrival : a.transfers - b.transfers);
 
-  /// Ways on for one who reaches a stop at [time].
-  List<Journey> _onward(Network net, Call at, int time, {Run? without}) {
+  /// Ways to [goal] for one who reaches a stop at [time].
+  List<Journey> _onward(Network net, Call at, Endpoint goal, int time, {Run? without}) {
     final stops = [
       for (var s = 0; s < table.stopCount; s++)
         if (table.stopNames[s] == at.name && distance(table.lat[s], table.lon[s], at.lat, at.lon) < 60) s,
@@ -293,7 +363,7 @@ class Tracker {
       time,
       (t) => router.onward({for (final s in stops) s: math.max(time, t)}, goal, without: without),
     );
-    final walk = _walkToGoal(stops);
+    final walk = _walkTo(goal, stops);
     if (walk == null) return out;
     return _sorted([
       ...out,
@@ -301,7 +371,7 @@ class Tracker {
     ]);
   }
 
-  int? _walkToGoal(Iterable<int> stops) {
+  int? _walkTo(Endpoint goal, Iterable<int> stops) {
     int? best;
     for (final s in stops) {
       final w = goal.stops[s];
@@ -323,13 +393,15 @@ class Tracker {
     required bool missed,
   }) {
     if (!riding && at > 0) {
-      final before = rides[at - 1], gone = missed ? rides[at].ride.run : null;
-      return _onward(net, before.ride.to, math.max(now, before.arrival), without: gone);
+      final gone = missed ? rides[at].ride.run : null;
+      return _after(net, plan, at - 1, rides[at - 1].arrival, now: now, without: gone);
     }
+    final ahead = _ahead(plan, riding ? at : -1), goal = _target(ahead);
     final router = Router(net, options.search);
     if (!riding) {
       // Not started yet: leave as planned, a few minutes earlier if there is time for that.
-      return _twice(net, math.max(now, plan.departure - 300), (t) => router.leaving(start, goal, t));
+      final ways = _twice(net, math.max(now, plan.departure - 300), (t) => router.leaving(start, goal, t));
+      return _beyond(net, ways, ahead, now);
     }
     // On board, every stop from here on is a place to change the plan, also those after the
     // planned one. Staying on to the end counts too.
@@ -341,7 +413,7 @@ class Tracker {
       if (time < now || !pattern.canAlight(i) || l?.skipped[i] == 1 || reach.containsKey(s)) continue;
       reach[s] = time;
       position.putIfAbsent(table.stopNames[s], () => i);
-      final walk = _walkToGoal([s]);
+      final walk = _walkTo(goal, [s]);
       if (walk != null) {
         out.add(
           Journey(
@@ -353,17 +425,18 @@ class Tracker {
       }
     }
     final staying = _sorted(out).take(1).toList();
-    if (reach.isEmpty) return staying;
+    if (reach.isEmpty) return _beyond(net, staying, ahead, now);
     final onward = _twice(
       net,
       now,
       (t) => router.onward({for (final e in reach.entries) e.key: math.max(e.value, t)}, goal, without: r.run),
     );
-    return _sorted([
+    final ways = _sorted([
       ...staying,
       for (final w in onward)
         Journey([Ride.of(table, r.run, r.board, position[w.startName]!), ...w.legs], plan.departure, w.arrival),
     ]);
+    return _beyond(net, ways, ahead, now);
   }
 }
 
@@ -492,9 +565,11 @@ class NoticePolicy {
   Iterable<Notice> _reminders(TrackStatus s, int now, Map<Run, OnlineTrip> trips) sync* {
     if (s.broken || s.rides.isEmpty) return;
     final r = s.rides[s.current];
-    if (s.stage == Stage.before) {
-      final first = s.journey.legs.first, go = r.departure - (first is Walk ? first.seconds : 0);
-      if (now >= go - leaveAhead && now < r.departure && _said.add('leave')) {
+    // A pause ends like the time before the start: one has to set out again.
+    final pause = s.stage == Stage.changing && s.journey.staysBefore(s.current).isNotEmpty;
+    if (s.stage == Stage.before || pause) {
+      final go = r.departure - s.journey.walkTo(s.current);
+      if (now >= go - leaveAhead && now < r.departure && _said.add('leave ${pause ? s.current : ''}')) {
         yield Notice(NoticeKind.leave, s, ride: r, platform: trips[r.ride.run]?.tracks[r.ride.board]?.$1);
       }
     }

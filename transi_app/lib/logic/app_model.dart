@@ -9,6 +9,7 @@ import 'package:transit_core/transit_core.dart';
 
 import 'boards.dart';
 import 'cells.dart';
+import 'chain.dart';
 import 'clock.dart';
 import 'data.dart';
 import 'engine.dart';
@@ -290,6 +291,15 @@ class AppModel extends ChangeNotifier {
   Future<List<Journey>> search(Query q) => engine.ask(_search(q));
   static List<Journey> Function(Engine) _search(Query q) =>
       (e) => e.search(q);
+
+  Future<ChainPlan> chain(Draft d) => engine.ask(_chain(d, now(), store.filters));
+  static ChainPlan Function(Engine) _chain(Draft d, int now, Filters f) =>
+      (e) => e.chain(d, now, f);
+
+  Future<List<Journey>> choices(Draft d, int link, int from, int until) =>
+      engine.ask(_choices(d, link, from, until, now(), store.filters));
+  static List<Journey> Function(Engine) _choices(Draft d, int link, int from, int until, int now, Filters f) =>
+      (e) => e.choices(d, link, from, until, now, f);
 
   Future<List<Place>> places(String text) => engine.ask(_places(text, here?.lat ?? info.lat, here?.lon ?? info.lon));
   static List<Place> Function(Engine) _places(String text, double lat, double lon) =>
@@ -652,6 +662,18 @@ class AppModel extends ChangeNotifier {
               if (_namedTrip(x) != _namedTrip(t)) x,
           ]
         : [...store.trips, t];
+    _keep();
+  }
+
+  bool isKept(SavedChain c) => store.chains.contains(c);
+
+  void toggleChain(SavedChain c) {
+    store.chains = isKept(c)
+        ? [
+            for (final x in store.chains)
+              if (x != c) x,
+          ]
+        : [...store.chains, c];
     _keep();
   }
 

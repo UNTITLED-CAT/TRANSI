@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:transit_core/transit_core.dart';
 
 import '../../logic/app_model.dart';
+import '../../logic/chain.dart';
 import '../../logic/clock.dart';
 import '../../logic/data.dart';
 import '../../logic/engine.dart';
@@ -204,6 +205,16 @@ class _WaysPanelState extends State<WaysPanel> {
     });
   }
 
+  /// With a stop on the way the trip has parts, and those have a panel of their own.
+  Future<void> _addStop() async {
+    final shell = Shell.of(context);
+    final stop = await open<PlaceRef>(context, const PickerPage(hint: 'Остановка по пути', here: false));
+    if (stop == null || !mounted) return;
+    final from = _from ?? ModelScope.read(context).here ?? await shell.here();
+    if (from == null || !mounted) return;
+    shell.push(ChainView(Draft([from, stop, _to!], time: _time, arrive: _arrive)));
+  }
+
   Future<void> _swap() async {
     // The present place becomes the goal: then it has to be known.
     final here = _from ?? ModelScope.read(context).here ?? await Shell.of(context).here();
@@ -265,7 +276,17 @@ class _WaysPanelState extends State<WaysPanel> {
           onTo: () => _pick(goal: true),
           onSwap: to == null ? null : _swap,
         ),
-        const SizedBox(height: 10),
+        if (to == null)
+          const SizedBox(height: 10)
+        else
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _addStop,
+              icon: const Icon(Icons.add, size: 19),
+              label: const Text('Остановка по пути'),
+            ),
+          ),
         const FilterChips(),
         const SizedBox(height: 10),
         if (to == null) ..._usual(m) else ..._found(m, shell),
@@ -308,6 +329,12 @@ class _WaysPanelState extends State<WaysPanel> {
         Text('Мои поездки', style: title),
         for (final t in m.tripsFromHere)
           row(Icons.star_border, shortName(t.to.name), 'от ${shortName(t.from.name)}', () => _goTo(t.from, t.to)),
+        const SizedBox(height: 14),
+      ],
+      if (m.store.chains.isNotEmpty) ...[
+        Text('Поездки по частям', style: title),
+        for (final c in m.store.chains)
+          row(Icons.linear_scale, shortName(c.places.last.name), chainText(c), () => unawaited(openChain(context, c))),
       ],
     ];
   }
@@ -415,6 +442,22 @@ class _WaysPanelState extends State<WaysPanel> {
   }
 }
 
+/// "от Hbf через Durlach, Ettlingen"
+String chainText(SavedChain c) {
+  final names = [for (final p in c.places) shortName(p.name)];
+  final from = c.fromHere ? 'от вас' : 'от ${names.first}';
+  final between = names.sublist(c.fromHere ? 0 : 1, names.length - 1);
+  return between.isEmpty ? from : '$from через ${between.join(', ')}';
+}
+
+/// Opens a saved chain. One that starts where the traveller is has to know that place first.
+Future<void> openChain(BuildContext context, SavedChain c) async {
+  final shell = Shell.of(context);
+  final here = c.fromHere ? ModelScope.read(context).here ?? await shell.here() : null;
+  if (c.fromHere && here == null) return;
+  shell.push(ChainView(c.from(here)));
+}
+
 /// Where from and where to, in one box.
 class _FromTo extends StatelessWidget {
   const _FromTo({required this.from, required this.to, required this.onFrom, required this.onTo, this.onSwap});
@@ -491,12 +534,13 @@ class _FromTo extends StatelessWidget {
 
 /// Arrival first: that is what the ways are compared by.
 class WayCard extends StatelessWidget {
-  const WayCard(this.way, this.scale, {required this.onTap, this.backup, this.colors, super.key});
+  const WayCard(this.way, this.scale, {required this.onTap, this.backup, this.colors, this.chosen = false, super.key});
 
   final Journey way;
   final TimeScale scale;
   final Journey? backup;
   final List<Color>? colors;
+  final bool chosen;
   final VoidCallback onTap;
 
   @override
@@ -513,6 +557,8 @@ class WayCard extends StatelessWidget {
         : '$at, запас ${minutes(w.spare)}';
     return Panel(
       onTap: onTap,
+      border: chosen ? Hue.accent : Hue.line,
+      color: chosen ? const Color(0xFFF0F8F9) : Colors.white,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

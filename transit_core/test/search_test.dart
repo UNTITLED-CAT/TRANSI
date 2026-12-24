@@ -213,6 +213,24 @@ void main() {
     }
   });
 
+  test('a stop is found with its town, also where the timetable does not name that', () {
+    final m = Mini({
+      'Musterstadt Hbf': (49, 9),
+      'Schlossplatz': (49.01, 9),
+      'Schlossplatz Dorf': (49.5, 9),
+      'Mustergasse': (49.02, 9),
+    })..trip('a', '1', {'Musterstadt Hbf': '08:00', 'Schlossplatz': '08:05', 'Mustergasse': '08:10'});
+    final ix = PlaceIndex((m..trip('b', '2', {'Schlossplatz Dorf': '08:00', 'Schlossplatz': '09:00'})).build());
+    List<String> names(String q) => [for (final p in ix.search(q)) p.name];
+    expect(names('Musterstadt Schlossplatz'), ['Schlossplatz']);
+    expect(names('Schlossplatz'), containsAll(['Schlossplatz', 'Schlossplatz Dorf']));
+    // The town alone means its station, not every stop in it.
+    expect([names('Musterstadt').first, names('Musterstadt').contains('Schlossplatz')], ['Musterstadt Hbf', false]);
+    final (main, far) = ix.mainStation(ix.search('Schlossplatz').firstWhere((p) => p.name == 'Schlossplatz'))!;
+    expect([main.name, far.round()], ['Musterstadt Hbf', closeTo(1112, 5)]);
+    expect(ix.mainStation(main), isNull);
+  });
+
   test('a journey fits together: every ride leaves after the one before arrives', () {
     final t = karlsruhe(), from = localTime(2026, 12, 28, 8);
     final ix = PlaceIndex(t);

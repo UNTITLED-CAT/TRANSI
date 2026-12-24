@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:transit_core/transit_core.dart';
 
 import 'cells.dart';
+import 'chain.dart';
 import 'settings.dart';
 
 /// Timetable and route shapes of the region.
@@ -244,6 +245,7 @@ class Store {
   final File file;
 
   List<SavedTrip> trips = [];
+  List<SavedChain> chains = [];
   List<PlaceRef> recent = [];
 
   /// Stations with a star.
@@ -283,6 +285,9 @@ class Store {
     try {
       final j = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       trips = [for (final t in j['trips'] as List<dynamic>) SavedTrip.fromJson(t as Map<String, dynamic>)];
+      chains = [
+        for (final c in j['chains'] as List<dynamic>? ?? const []) SavedChain.fromJson(c as Map<String, dynamic>),
+      ];
       recent = [for (final p in j['recent'] as List<dynamic>) PlaceRef.fromJson(p as Map<String, dynamic>)];
       filters = Filters.fromJson(j['filters'] as Map<String, dynamic>);
       followed = j['followed'] == null ? null : Followed.fromJson(j['followed'] as Map<String, dynamic>);
@@ -315,6 +320,7 @@ class Store {
       ..writeAsStringSync(
         jsonEncode({
           'trips': [for (final t in trips) t.toJson()],
+          if (chains.isNotEmpty) 'chains': [for (final c in chains) c.toJson()],
           'recent': [for (final p in recent) p.toJson()],
           'filters': filters.toJson(),
           'followed': ?followed?.toJson(),

@@ -23,7 +23,13 @@ class Follower {
   Follower(this.table, this.index, this.online, this.followed)
     : journey = followed.journey.rebind(table),
       _options = TrackOptions(search: followed.filters.options) {
-    _tracker = Tracker(table, followed.from.endpoint(index), followed.to.endpoint(index), _options);
+    _tracker = Tracker(
+      table,
+      followed.from.endpoint(index),
+      followed.to.endpoint(index),
+      _options,
+      (stay) => PlaceRef(stay.place, stay.lat, stay.lon).endpoint(index),
+    );
     policy = NoticePolicy(_options);
   }
 

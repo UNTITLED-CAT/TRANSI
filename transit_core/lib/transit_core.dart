@@ -2,6 +2,7 @@
 library;
 
 export 'src/board.dart';
+export 'src/chain.dart';
 export 'src/gtfs_rt.dart';
 export 'src/journey.dart';
 export 'src/live.dart';

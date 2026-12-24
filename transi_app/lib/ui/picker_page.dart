@@ -161,7 +161,7 @@ class _PickerPageState extends State<PickerPage> {
             if (i == 5) ..._beyond(m),
             ListTile(
               title: Text(p.name),
-              subtitle: Text(_kinds(m.table, p), style: Theme.of(context).textTheme.bodySmall),
+              subtitle: Text(_about(m, p), style: Theme.of(context).textTheme.bodySmall),
               onTap: () => _choose(PlaceRef.of(p)),
             ),
           ],
@@ -206,6 +206,15 @@ class _PickerPageState extends State<PickerPage> {
         onTap: _asking || !m.online.allowed ? null : _searchFar,
       ),
     ];
+  }
+
+  /// What leaves there. Beyond the region also where it is: many towns have a "Rathaus".
+  static String _about(AppModel m, Place p) {
+    final main = m.info.contains(p.lat, p.lon) ? null : m.index.mainStation(p);
+    return [
+      _kinds(m.table, p),
+      if (main case (final station, final far)) '${kilometres(far)} от ${station.name}',
+    ].join(', ');
   }
 
   static String _kinds(Timetable table, Place p) {
