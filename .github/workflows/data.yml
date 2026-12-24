@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [transit_core/server/**, .github/workflows/data.yml]
+    paths: [transit_core/server/**, .github/workflows/data.yml, "!transit_core/server/publish.py"]
 
 permissions:
   contents: read
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: work
-          key: ${{ matrix.region }}-${{ needs.timetable.outputs.month }}-${{ hashFiles('transit_core/server/*') }}
+          key: ${{ matrix.region }}-${{ needs.timetable.outputs.month }}-${{ hashFiles('transit_core/server/build_streets.py', 'transit_core/server/fetch_*.py', 'transit_core/server/region*') }}
       - run: python3 transit_core/server/build_region.py work out --gtfs gtfs
         env:
           REGION: ${{ matrix.region }}

@@ -14,7 +14,11 @@ TAG = "data"
 
 
 def gh(*args, check=True):
-    return subprocess.run(("gh", "release", *args), check=check, capture_output=True, text=True)
+    done = subprocess.run(("gh", "release", *args), capture_output=True, text=True)
+    if check and done.returncode:
+        # GitHub shows such a line beside the job.
+        sys.exit(f"::error::gh release {args[0]}: {done.stderr.strip()}")
+    return done
 
 
 def names(regions):
