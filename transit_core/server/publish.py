@@ -40,7 +40,8 @@ def times(out, there):
     subprocess.run((sys.executable, os.path.join(HERE, "build_times.py"), "--index", out), check=True)
     with open(path, encoding="utf-8") as f:
         now = json.load(f)
-    return [{s["name"] for s in t["squares"].values()} for t in (now, before)]
+    # Where nothing runs the file is empty: GitHub takes no such files, and no phone asks for one.
+    return [{s["name"] for s in t["squares"].values() if s["size"]} for t in (now, before)]
 
 
 def main(out):

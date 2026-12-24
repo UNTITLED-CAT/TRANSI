@@ -24,6 +24,7 @@ import 'plans.dart';
 import 'service.dart';
 import 'settings.dart';
 import 'squares.dart';
+import 'told_file.dart';
 import 'updates.dart';
 import 'usage.dart';
 import 'words.dart';
@@ -792,6 +793,11 @@ class AppModel extends ChangeNotifier {
     _keep();
   }
 
+  void setTripBar(TripBarMode mode) {
+    store.tripBar = mode;
+    _keep();
+  }
+
   void setExpress(ExpressLook look) {
     store.express = look;
     _keep();
@@ -926,6 +932,7 @@ class AppModel extends ChangeNotifier {
     follower = null;
     store.followed = null;
     _bookFile.drop();
+    ToldFile.of(store).drop();
     _keep();
     await service.stop();
     await replan();

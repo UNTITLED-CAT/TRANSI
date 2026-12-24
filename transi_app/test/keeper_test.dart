@@ -149,6 +149,21 @@ void main() {
     expect([for (final n in watch.rung) n.title.split(' ').first], ['Выходите', 'Скоро']);
   });
 
+  test('a service that starts anew does not say it all again', () async {
+    store.plans = [plan.copyWith(full: true)];
+    time = way.departure - 3600;
+    late_[way.rides.last.run] = 900;
+    var k = await start();
+    for (; time < way.arrival + 1800 && stops == 0; time += 60) {
+      // Android ends it without a word.
+      k = await start();
+      await k.look();
+    }
+    expect([for (final n in watch.rung) n.title.split(' ').first], ['К', 'Выходите', 'Скоро']);
+    // Of the next journey nothing was told yet.
+    expect(File('${store.file.parent.path}/told.json').existsSync(), isFalse);
+  });
+
   test('a cancelled ride rings, and its button takes the other way', () async {
     store.plans = [plan];
     time = way.departure - 3600;

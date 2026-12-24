@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
 
     <application>
+        <!-- Runs before any receiver, also before the one that starts the service after an update. -->
+        <provider
+            android:name=".OldOptions"
+            android:authorities="${applicationId}.watch.options"
+            android:exported="false"/>
         <receiver android:name=".WakeReceiver" android:exported="false">
             <!-- Alarms do not outlive a restart of the phone or an update of the app. -->
             <intent-filter>

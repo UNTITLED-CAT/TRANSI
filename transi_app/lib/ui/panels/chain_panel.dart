@@ -208,6 +208,7 @@ class _ChainPanelState extends State<ChainPanel> {
       dot: i == last ? Hue.text : Hue.accent,
       above: i == 0 ? null : Hue.rails,
       below: i == last ? null : Hue.rails,
+      onTap: () => _replace(i),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -218,9 +219,11 @@ class _ChainPanelState extends State<ChainPanel> {
                 Semantics(
                   button: true,
                   hint: 'Выбрать другую остановку',
-                  child: InkWell(
-                    onTap: () => _replace(i),
-                    child: Padding(padding: const EdgeInsets.only(bottom: 4), child: name),
+                  // The whole row can be touched, as high as a finger needs.
+                  child: Container(
+                    constraints: BoxConstraints(minHeight: middle ? 0 : 34),
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: name,
                   ),
                 ),
                 if (middle) ..._pause(i, small),

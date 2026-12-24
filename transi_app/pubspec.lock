@@ -661,7 +661,7 @@ packages:
   transit_core:
     dependency: "direct main"
     description:
-      path: "../transi"
+      path: "../transit_core"
       relative: true
     source: path
     version: "0.1.0"

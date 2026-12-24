@@ -139,7 +139,7 @@ class StreetSheets extends ChangeNotifier {
         sheet.stale.add(at);
       }
     }
-    _farView = null;
+    _farStale = true;
     names.isStale = true;
     _wake();
     notifyListeners();
@@ -173,6 +173,9 @@ class StreetSheets extends ChangeNotifier {
   ui.Image? _far;
   StreetView? _farView;
   bool _farAsked = false;
+
+  /// The map has changed since then. Until a new one is there the old one is better than nothing.
+  bool _farStale = false;
 
   int get _squareBytes => side * side * 4;
   int get bytes =>
@@ -325,7 +328,7 @@ class StreetSheets extends ChangeNotifier {
 
   bool _farFits(StreetView v) {
     final f = _farView;
-    if (_far == null || f == null) return false;
+    if (_far == null || f == null || _farStale) return false;
     final k = math.pow(2, f.zoom - v.zoom), r = v.rect;
     if (k < .2 || k > .75) return false;
     return f.rect.contains(r.inflate(r.shortestSide * .4).topLeft * k.toDouble()) &&
@@ -334,6 +337,7 @@ class StreetSheets extends ChangeNotifier {
 
   Iterable<void> _drawFar(StreetView v) sync* {
     _farAsked = true;
+    _farStale = false;
     final c = v.rect.center / 4;
     final view = StreetView(v.zoom - 2, c.dx - v.size.width / 2, c.dy - v.size.height / 2, v.size);
     final recorder = ui.PictureRecorder(), canvas = Canvas(recorder);

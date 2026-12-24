@@ -13,6 +13,7 @@ import 'follower.dart';
 import 'online.dart';
 import 'packs.dart';
 import 'plans.dart';
+import 'told_file.dart';
 import 'words.dart';
 
 /// Keeps an eye on the journeys while the app is closed: follows the one under way, begins the next
@@ -30,7 +31,8 @@ class Keeper {
     required this.stop,
     this.watch = const Watch(),
     this.colour = _grey,
-  }) : books = BookFile.of(store);
+  }) : books = BookFile.of(store),
+       _told = ToldFile.of(store);
 
   final Store store;
   final RegionInfo info;
@@ -53,6 +55,7 @@ class Keeper {
   static int _grey(Shapes _, Ride _) => 0xFF5B6770;
 
   final BookFile books;
+  final ToldFile _told;
   RegionData? _data;
   Follower? follower;
   int _nextLook = 0;
@@ -86,12 +89,32 @@ class Keeper {
         _lateTold = false;
         await _clear();
       }
+    } else if (next?.way case final way?) {
+      if (_told.read(way) case final told?) _takeUp(next!, told);
     }
     next?.policy
       ?..leaveAhead = store.notices.leaveAhead
       ..getOffAhead = store.notices.getOffAhead;
     _nextLook = 0;
     _due = null;
+  }
+
+  /// Goes on where the service was before it was started anew.
+  void _takeUp(Follower f, Map<String, dynamic> told) {
+    try {
+      f.policy.restore(told['policy'] as Map<String, dynamic>);
+      _lateTold = told['late'] as bool;
+      _urgentUntil = told['urgentUntil'] as int?;
+    } on Object {
+      // Of another version: then it is told once more.
+      f.policy = NoticePolicy(f.policy.options);
+    }
+  }
+
+  void _remember(Follower f) {
+    if (f.way case final way?) {
+      _told.write(way, {'policy': f.policy.toJson(), 'late': _lateTold, 'urgentUntil': ?_urgentUntil});
+    }
   }
 
   /// The app has changed the store.
@@ -182,6 +205,7 @@ class Keeper {
       }
     }
     await _checkGoal(f, s);
+    if (f == follower) _remember(f);
   }
 
   static bool _isWrong(NoticeKind k) =>
@@ -248,6 +272,7 @@ class Keeper {
 
   /// Takes away what was told about a journey that nobody follows any more.
   Future<void> _clear() async {
+    _told.drop();
     _urgentUntil = null;
     _offers.clear();
     await watch.cancel(_urgent);

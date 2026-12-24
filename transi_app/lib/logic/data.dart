@@ -331,6 +331,9 @@ class Store {
   /// The next departures stand above the stops on the map.
   bool mapBoards = false;
 
+  /// The nearest saved trip over the menu of the map.
+  TripBarMode tripBar = TripBarMode.once;
+
   /// What the traveller took off the map.
   Set<MapLayer> hidden = {};
 
@@ -364,6 +367,7 @@ class Store {
       vehicles = VehicleLook.fromJson(part('vehicles'));
       express = ExpressLook.fromJson(part('express'));
       mapBoards = j['mapBoards'] as bool? ?? false;
+      tripBar = TripBarMode.values.asNameMap()[j['tripBar']] ?? TripBarMode.once;
       stations = [
         for (final p in j['stations'] as List<dynamic>? ?? const []) PlaceRef.fromJson(p as Map<String, dynamic>),
       ];
@@ -414,6 +418,7 @@ class Store {
           'vehicles': vehicles.toJson(),
           'express': express.toJson(),
           'mapBoards': mapBoards,
+          'tripBar': tripBar.name,
           'stations': [for (final p in stations) p.toJson()],
           'hidden': [for (final l in hidden) l.name],
         }),

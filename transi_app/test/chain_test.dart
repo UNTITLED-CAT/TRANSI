@@ -63,6 +63,15 @@ void main() {
     expect(chain(find.byIcon(Icons.push_pin_outlined)), findsNWidgets(2));
     await p.shot('80-chain');
 
+    // Beside the name counts too.
+    final name = chain(find.text('Stuttgart Hbf'));
+    expect(name, findsOneWidget);
+    await tester.tapAt(tester.getCenter(name).translate(160, 0));
+    await p.settle();
+    expect(find.text('Куда: остановка'), findsOneWidget);
+    await p.swipeBack();
+    await p.settle();
+
     await p.tap('Пауза');
     await p.shot('81-pause');
     await p.tap('45 мин');

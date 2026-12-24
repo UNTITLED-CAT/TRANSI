@@ -180,6 +180,27 @@ void main() {
     await stage.close();
   });
 
+  testWidgets('more of the map arrives during a pinch, and the picture stays', (tester) async {
+    final stage = _Stage(tester);
+    await stage.open(49.0095, 8.4037, 14.5);
+    await stage.settle();
+    // The view from afar is there too.
+    await stage.idle();
+    await stage.move(49.0095, 8.4037, 14.3, frames: 4);
+    for (final tell in [..._Stage.streets.listeners]) {
+      tell(_Stage.streets.area);
+    }
+    await stage.move(49.0095, 8.4037, 14, frames: 4);
+    final pixels = (await tester.runAsync((await stage.picture()).toByteData))!;
+    const land = [0xEE, 0xF2, 0xF1];
+    var empty = 0, all = 0;
+    for (var i = 0; i < pixels.lengthInBytes; i += 40, all++) {
+      if ([for (var k = 0; k < 3; k++) pixels.getUint8(i + k)].indexed.every((x) => x.$2 == land[x.$1])) empty++;
+    }
+    expect(empty / all, lessThan(.2));
+    await stage.close();
+  });
+
   testWidgets('names keep their place while the map is moved', (tester) async {
     final stage = _Stage(tester);
     await stage.open(48.9933, 8.4011, 15.3);

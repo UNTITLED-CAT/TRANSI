@@ -199,6 +199,15 @@ enum LiveMode {
   timetable,
 }
 
+/// How long the nearest saved trip stands over the menu of the map.
+enum TripBarMode {
+  always,
+
+  /// After the start of the app, until the traveller goes on to something else.
+  once,
+  never,
+}
+
 class LiveSettings {
   const LiveSettings({
     this.onWifi = LiveMode.full,
