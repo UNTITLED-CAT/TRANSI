@@ -1,0 +1,341 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'zone.dart';
+
+/// Kinds of transport, as a traveller tells them apart in a filter.
+enum Mode {
+  tram,
+  subway,
+
+  /// S-Bahn. In Karlsruhe these lines also run as trams through the city.
+  suburban,
+
+  /// RE, RB, MEX and the like. The Deutschlandticket is valid.
+  regional,
+
+  /// ICE, IC, EC, night trains, TGV, Flixtrain. The Deutschlandticket is not valid.
+  longDistance,
+  bus,
+  ferry,
+  other;
+
+  bool get isRail => this == suburban || this == regional || this == longDistance;
+}
+
+class Line {
+  Line(this.name, this.type, this.operator);
+
+  final String name;
+
+  /// GTFS route type.
+  final int type;
+  final String operator;
+
+  late final Mode mode = switch (type) {
+    0 || 900 => Mode.tram,
+    1 || 400 || 401 || 402 => Mode.subway,
+    109 => Mode.suburban,
+    2 || >= 100 && < 200 => _train(),
+    3 || >= 700 && < 800 => Mode.bus,
+    4 || 1000 || 1200 => Mode.ferry,
+    _ => Mode.other,
+  };
+
+  static final _long = RegExp(r'^(ICE|IC|ECE|EC|EN|NJ|RJX|RJ|TGV|THA|EST|FLX|D)(?![A-Za-z])');
+  static final _suburban = RegExp(r'^S ?\d');
+
+  Mode _train() {
+    if (_suburban.hasMatch(name)) return Mode.suburban;
+    final far = _long.hasMatch(name) || const ['Fernverkehr', 'Flixtrain', 'ÖBB', 'SNCF'].any(operator.contains);
+    return far ? Mode.longDistance : Mode.regional;
+  }
+}
+
+/// Trips that serve the same stops in the same order.
+class Pattern {
+  Pattern(this.line, this.headsign, this.stops, this.flags, this.sequence);
+
+  final Line line;
+  final String headsign;
+  final Int32List stops;
+
+  /// Bit 0: no boarding here. Bit 1: no alighting here.
+  final Uint8List flags;
+
+  /// GTFS stop_sequence of each stop. Live data refers to it.
+  final Int32List sequence;
+
+  int get length => stops.length;
+  bool canBoard(int pos) => flags[pos] & 1 == 0;
+  bool canAlight(int pos) => flags[pos] & 2 == 0;
+}
+
+/// One trip on one day, packed into a number: trip * 64 + day.
+typedef Run = int;
+
+/// The offline timetable of one region, read from a pack made by server/build_pack.py.
+class Timetable {
+  Timetable._(
+    this.firstDay,
+    this.days,
+    this.source,
+    this.credit,
+    this.stopNames,
+    this.stopIds,
+    this.stopParent,
+    this.lat,
+    this.lon,
+    this.lines,
+    this.patterns,
+    this._profiles,
+    this._masks,
+    this._tripPattern,
+    this._tripStart,
+    this._tripProfile,
+    this._tripMask,
+    this.tripIds,
+  ) {
+    _dayStart = [for (var i = 0; i < days; i++) serviceDayStart(firstDay.add(Duration(days: i)))];
+    firstTrip = Int32List(patterns.length + 1);
+    for (final p in _tripPattern) {
+      firstTrip[p + 1]++;
+    }
+    for (var p = 0; p < patterns.length; p++) {
+      firstTrip[p + 1] += firstTrip[p];
+    }
+    tripByIds = {for (var i = 0; i < tripIds.length; i++) tripIds[i]: i};
+    calls = List.generate(stopIds.length, (_) => <(int, int)>[]);
+    for (var p = 0; p < patterns.length; p++) {
+      final s = patterns[p].stops;
+      for (var i = 0; i < s.length; i++) {
+        calls[s[i]].add((p, i));
+      }
+    }
+    _buildFootpaths();
+  }
+
+  /// Reads an unpacked (gunzipped) pack.
+  factory Timetable.read(Uint8List bytes) {
+    final r = _Reader(bytes);
+    final head = jsonDecode(r.text()) as Map<String, dynamic>;
+    if (head['format'] != 1) throw FormatException('Unknown timetable format ${head['format']}');
+    final strings = [for (var i = r.varint(); i > 0; i--) r.text()];
+    final ns = r.varint();
+    final names = <String>[], ids = <String>[];
+    final parent = Int32List(ns), lat = Float64List(ns), lon = Float64List(ns);
+    var y = 0, x = 0;
+    for (var i = 0; i < ns; i++) {
+      names.add(strings[r.varint()]);
+      parent[i] = r.varint();
+      lat[i] = (y += r.signed()) / 1e5;
+      lon[i] = (x += r.signed()) / 1e5;
+      ids.add(r.text());
+    }
+    final lines = [for (var i = r.varint(); i > 0; i--) Line(strings[r.varint()], r.varint(), strings[r.varint()])];
+    final patterns = [for (var i = r.varint(); i > 0; i--) _pattern(r, lines, strings)];
+    final profiles = [for (var i = r.varint(); i > 0; i--) _signedList(r)];
+    final masks = [for (var i = r.varint(); i > 0; i--) r.varint()];
+    final nt = r.varint();
+    final tp = Int32List(nt), ts = Int32List(nt), tf = Int32List(nt), tm = Int32List(nt);
+    final tripIds = <String>[];
+    var p = 0, t = 0;
+    for (var i = 0; i < nt; i++) {
+      final step = r.varint();
+      if (step != 0) t = 0;
+      tp[i] = p += step;
+      ts[i] = t += r.signed();
+      tf[i] = r.varint();
+      tm[i] = r.varint();
+      tripIds.add(r.text());
+    }
+    if (!r.atEnd) throw const FormatException('The timetable pack has extra bytes at its end');
+    final day = DateTime.parse('${head['firstDay']}T00:00:00Z');
+    return Timetable._(
+      day,
+      head['days'] as int,
+      head['source'] as String,
+      head['credit'] as String,
+      names,
+      ids,
+      parent,
+      lat,
+      lon,
+      lines,
+      patterns,
+      profiles,
+      masks,
+      tp,
+      ts,
+      tf,
+      tm,
+      tripIds,
+    );
+  }
+
+  final DateTime firstDay;
+  final int days;
+  final String source, credit;
+  final List<String> stopNames, stopIds;
+  final Int32List stopParent;
+  final Float64List lat, lon;
+  final List<Line> lines;
+  final List<Pattern> patterns;
+  final List<Int32List> _profiles;
+  final List<int> _masks;
+  final Int32List _tripPattern, _tripStart, _tripProfile, _tripMask;
+  final List<String> tripIds;
+
+  late final List<int> _dayStart;
+
+  /// Trips of pattern p are firstTrip[p] up to firstTrip[p + 1].
+  late final Int32List firstTrip;
+  late final Map<String, int> tripByIds;
+
+  /// For each stop: the patterns that call there and the position in each.
+  late final List<List<(int, int)>> calls;
+
+  /// For each stop: other stops within walking distance and the seconds needed.
+  late final List<List<(int, int)>> footpaths;
+
+  int get stopCount => stopIds.length;
+
+  Pattern patternOf(Run run) => patterns[_tripPattern[run >> 6]];
+  int patternIndexOf(Run run) => _tripPattern[run >> 6];
+  String tripIdOf(Run run) => tripIds[run >> 6];
+  int dayOf(Run run) => run & 63;
+  DateTime dateOf(Run run) => firstDay.add(Duration(days: run & 63));
+  bool runsOn(int trip, int day) => day >= 0 && day < days && _masks[_tripMask[trip]] >> day & 1 == 1;
+
+  /// Index of a service day given as "20261224", or -1 if the pack does not cover it.
+  int dayIndex(String yyyymmdd) {
+    if (yyyymmdd.length != 8) return -1;
+    final d = DateTime.tryParse('${yyyymmdd}T00:00:00Z');
+    final i = d == null ? -1 : d.difference(firstDay).inDays;
+    return i >= 0 && i < days ? i : -1;
+  }
+
+  int dayStart(int day) => _dayStart[day];
+  int startOf(Run run) => _dayStart[run & 63] + _tripStart[run >> 6];
+
+  /// Writes the planned times of a run. arr[at] and dep[at] belong to its first stop.
+  void plannedTimes(Run run, Int32List arr, Int32List dep, [int at = 0, int base = 0]) {
+    final steps = _profiles[_tripProfile[run >> 6]];
+    var t = startOf(run) - base;
+    arr[at] = dep[at] = t;
+    for (var i = 0, k = at + 1; i < steps.length; i += 2, k++) {
+      arr[k] = t += steps[i];
+      dep[k] = t += steps[i + 1];
+    }
+  }
+
+  /// First and last second covered by the pack.
+  (int, int) get validity => (_dayStart[1], _dayStart.last + 86400);
+
+  static const _walkRadius = 400.0;
+
+  void _buildFootpaths() {
+    const cell = 0.005; // about 550 m north to south and 365 m west to east
+    final grid = <(int, int), List<int>>{};
+    (int, int) key(int s) => ((lat[s] / cell).floor(), (lon[s] / cell).floor());
+    for (var s = 0; s < stopCount; s++) {
+      (grid[key(s)] ??= []).add(s);
+    }
+    footpaths = List.generate(stopCount, (s) {
+      final (y, x) = key(s);
+      final out = <(int, int)>[];
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -2; dx <= 2; dx++) {
+          for (final o in grid[(y + dy, x + dx)] ?? const <int>[]) {
+            if (o == s) continue;
+            final d = distance(lat[s], lon[s], lat[o], lon[o]);
+            if (d <= _walkRadius || stopParent[o] == stopParent[s]) out.add((o, _changeTime(s, o, d)));
+          }
+        }
+      }
+      return out;
+    });
+  }
+
+  bool _isRail(int stop) => _railStops[stop] == 1;
+  late final Uint8List _railStops = () {
+    final out = Uint8List(stopCount);
+    for (var s = 0; s < stopCount; s++) {
+      if (calls[s].any((c) => patterns[c.$1].line.mode.isRail)) out[s] = 1;
+    }
+    return out;
+  }();
+
+  /// Changing at one and the same stop.
+  static const sameStop = 60;
+
+  /// The source has no platform numbers, so changes at stations get a cautious minimum.
+  int _changeTime(int a, int b, double metres) {
+    final walk = 60 + walkTime(metres);
+    final least = _isRail(a) && _isRail(b) ? 240 : (_isRail(a) || _isRail(b) ? 180 : 90);
+    return math.max(walk, least);
+  }
+}
+
+/// Seconds on foot: streets are about 1.3 times longer than the straight line.
+int walkTime(double metres) => (metres * 1.3 / 1.25).round();
+
+/// Metres between two points.
+double distance(double lat1, double lon1, double lat2, double lon2) {
+  const rad = math.pi / 180;
+  final a = math.sin((lat2 - lat1) * rad / 2), b = math.sin((lon2 - lon1) * rad / 2);
+  return 12742000 * math.asin(math.sqrt(a * a + math.cos(lat1 * rad) * math.cos(lat2 * rad) * b * b));
+}
+
+Pattern _pattern(_Reader r, List<Line> lines, List<String> strings) {
+  final line = lines[r.varint()], head = strings[r.varint()], n = r.varint();
+  final stops = Int32List(n), flags = Uint8List(n), seq = Int32List(n);
+  var s = 0, q = 0;
+  for (var i = 0; i < n; i++) {
+    stops[i] = s += r.signed();
+  }
+  for (var i = 0; i < n; i++) {
+    final v = r.varint();
+    flags[i] = v & 3;
+    seq[i] = q += v >> 2;
+  }
+  return Pattern(line, head, stops, flags, seq);
+}
+
+Int32List _signedList(_Reader r) {
+  final out = Int32List(r.varint());
+  for (var i = 0; i < out.length; i++) {
+    out[i] = r.signed();
+  }
+  return out;
+}
+
+class _Reader {
+  _Reader(this._b);
+
+  final Uint8List _b;
+  int _i = 0;
+
+  bool get atEnd => _i == _b.length;
+
+  int varint() {
+    var out = 0, shift = 0;
+    while (true) {
+      final b = _b[_i++];
+      out |= (b & 127) << shift;
+      if (b < 128) return out;
+      shift += 7;
+    }
+  }
+
+  int signed() {
+    final v = varint();
+    return v.isEven ? v >> 1 : -(v >> 1) - 1;
+  }
+
+  String text() {
+    final n = varint();
+    return utf8.decode(Uint8List.sublistView(_b, _i, _i += n));
+  }
+}

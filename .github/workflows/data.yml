@@ -1,0 +1,95 @@
+# Builds the timetable, the ways of the lines and the street map of every region and puts them into
+# the release "data", from where the app downloads them.
+name: data
+
+on:
+  schedule:
+    - cron: "17 2 * * 1,4"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [transit_core/server/**, .github/workflows/data.yml]
+
+permissions:
+  contents: read
+
+concurrency: data
+
+jobs:
+  timetable:
+    runs-on: ubuntu-latest
+    outputs:
+      regions: ${{ steps.list.outputs.regions }}
+      month: ${{ steps.list.outputs.month }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        run: |
+          echo "regions=$(jq -c keys transit_core/server/regions.json)" >> "$GITHUB_OUTPUT"
+          echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+      # Once for all regions, so that the source has to send it only once.
+      - run: curl -fsSL --retry 5 -A transit-core-app/0.1 -o timetable.zip https://download.gtfs.de/germany/free/latest.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: timetable
+          path: timetable.zip
+          compression-level: 0
+          retention-days: 1
+
+  region:
+    needs: timetable
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      # A few at a time: some of the sources are run by volunteers.
+      max-parallel: 3
+      matrix:
+        region: ${{ fromJson(needs.timetable.outputs.regions) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: transit_core/server/requirements.txt
+      - uses: dart-lang/setup-dart@v1
+      - run: pip install -r transit_core/server/requirements.txt
+      - run: dart pub get
+        working-directory: transit_core
+      - uses: actions/download-artifact@v8
+        with:
+          name: timetable
+      - run: unzip -q timetable.zip -d gtfs && rm timetable.zip
+      # Streets, tracks and the drawn ways change slowly.
+      - uses: actions/cache@v6
+        with:
+          path: work
+          key: ${{ matrix.region }}-${{ needs.timetable.outputs.month }}-${{ hashFiles('transit_core/server/*') }}
+      - run: python3 transit_core/server/build_region.py work out --gtfs gtfs
+        env:
+          REGION: ${{ matrix.region }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: region-${{ matrix.region }}
+          path: out
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: region
+    # A region that failed keeps its last files.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: region-*
+          path: out
+          merge-multiple: true
+      - run: python3 transit_core/server/publish.py out

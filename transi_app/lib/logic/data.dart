@@ -1,0 +1,305 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:path_provider/path_provider.dart';
+import 'package:transit_core/transit_core.dart';
+
+import 'settings.dart';
+
+/// Timetable and route shapes of the region.
+class RegionData {
+  RegionData(this.table, this.shapes);
+
+  factory RegionData.parse(Uint8List pack, Uint8List shapes) {
+    final table = Timetable.read(_unpack(pack));
+    return RegionData(table, Shapes.read(table, _unpack(shapes)));
+  }
+
+  /// The street map, which only the screen needs. Unpacking takes longer than a frame.
+  static Future<Streets> streets(Uint8List packed) async => Streets.read(await Isolate.run(() => _unpack(packed)));
+
+  static Uint8List _unpack(Uint8List b) => Uint8List.fromList(gzip.decode(b));
+
+  final Timetable table;
+  final Shapes shapes;
+}
+
+/// A place as it is saved. Stop numbers change with every timetable, names do not.
+class PlaceRef {
+  const PlaceRef(this.name, this.lat, this.lon);
+
+  PlaceRef.of(Place p) : this(p.name, p.lat, p.lon);
+
+  factory PlaceRef.fromJson(Map<String, dynamic> j) =>
+      PlaceRef(j['name'] as String, (j['lat'] as num).toDouble(), (j['lon'] as num).toDouble());
+
+  final String name;
+  final double lat, lon;
+
+  Map<String, Object> toJson() => {'name': name, 'lat': lat, 'lon': lon};
+
+  /// Seconds on foot from here to [other], along streets.
+  int walkTo(PlaceRef other) => walkTime(distance(lat, lon, other.lat, other.lon));
+
+  /// Which of its names a place shows can change with a new timetable, so all of them count.
+  Place? _place(PlaceIndex index) {
+    final near = index.places.where((p) => distance(p.lat, p.lon, lat, lon) < 1000).toList();
+    return near.where((p) => p.name == name).firstOrNull ??
+        near.where((p) => p.stops.any((s) => index.table.stopNames[s] == name)).firstOrNull;
+  }
+
+  /// The place under the name that the timetable at hand shows, or as it was saved.
+  PlaceRef now(PlaceIndex index) => switch (_place(index)) {
+    final place? => PlaceRef.of(place),
+    null => this,
+  };
+
+  /// The place as start or goal of a journey, with everything that can be reached on foot.
+  Endpoint endpoint(PlaceIndex index) =>
+      _place(index)?.endpoint(index.table) ?? Endpoint.at(index.table, name, lat, lon);
+
+  /// The stops of the place itself. Where the timetable has no such place: those close to it.
+  Iterable<int> stops(PlaceIndex index) =>
+      _place(index)?.stops ??
+      [
+        for (final s in Endpoint.at(index.table, name, lat, lon).stops.entries)
+          if (s.value <= 180) s.key,
+      ];
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaceRef && other.name == name && distance(lat, lon, other.lat, other.lon) < 300;
+
+  @override
+  int get hashCode => name.hashCode;
+}
+
+class SavedTrip {
+  const SavedTrip(this.from, this.to);
+
+  factory SavedTrip.fromJson(Map<String, dynamic> j) => SavedTrip(
+    PlaceRef.fromJson(j['from'] as Map<String, dynamic>),
+    PlaceRef.fromJson(j['to'] as Map<String, dynamic>),
+  );
+
+  final PlaceRef from, to;
+
+  Map<String, Object> toJson() => {'from': from.toJson(), 'to': to.toJson()};
+
+  @override
+  bool operator ==(Object other) => other is SavedTrip && other.from == from && other.to == to;
+
+  @override
+  int get hashCode => Object.hash(from, to);
+}
+
+/// The filters as the traveller sets them. [options] turns them into rules for the search.
+class Filters {
+  const Filters({
+    this.deutschlandticket = false,
+    this.without = const {},
+    this.maxTransfers = 4,
+    this.margin = 0,
+    this.maxWalk = 20,
+    this.via,
+  });
+
+  factory Filters.fromJson(Map<String, dynamic> j) => Filters(
+    deutschlandticket: j['deutschlandticket'] as bool? ?? false,
+    without: {
+      for (final m in j['without'] as List<dynamic>? ?? const [])
+        if (Mode.values.asNameMap()[m] case final mode?) mode,
+    },
+    maxTransfers: j['maxTransfers'] as int? ?? 4,
+    margin: j['margin'] as int? ?? 0,
+    maxWalk: j['maxWalk'] as int? ?? 20,
+    via: j['via'] == null ? null : PlaceRef.fromJson(j['via'] as Map<String, dynamic>),
+  );
+
+  final bool deutschlandticket;
+  final Set<Mode> without;
+  final int maxTransfers;
+
+  /// Extra minutes for every change.
+  final int margin;
+
+  /// Longest walk to the first stop and from the last one, in minutes.
+  final int maxWalk;
+  final PlaceRef? via;
+
+  Filters copyWith({
+    bool? deutschlandticket,
+    Set<Mode>? without,
+    int? maxTransfers,
+    int? margin,
+    int? maxWalk,
+    PlaceRef? Function()? via,
+  }) => Filters(
+    deutschlandticket: deutschlandticket ?? this.deutschlandticket,
+    without: without ?? this.without,
+    maxTransfers: maxTransfers ?? this.maxTransfers,
+    margin: margin ?? this.margin,
+    maxWalk: maxWalk ?? this.maxWalk,
+    via: via == null ? this.via : via(),
+  );
+
+  Map<String, Object> toJson() => {
+    'deutschlandticket': deutschlandticket,
+    'without': [for (final m in without) m.name],
+    'maxTransfers': maxTransfers,
+    'margin': margin,
+    'maxWalk': maxWalk,
+    'via': ?via?.toJson(),
+  };
+
+  SearchOptions get options => SearchOptions(
+    avoid: {...without, if (deutschlandticket) Mode.longDistance},
+    maxTransfers: maxTransfers,
+    extraTransferTime: margin * 60,
+    maxWalk: maxWalk * 60,
+  );
+
+  /// How many filters differ from the usual search.
+  int get count => [
+    deutschlandticket,
+    without.isNotEmpty,
+    maxTransfers < 4,
+    margin > 0,
+    maxWalk < 20,
+    via != null,
+  ].where((x) => x).length;
+}
+
+/// A journey that is being followed, as it is kept on the phone.
+class Followed {
+  Followed(this.journey, this.from, this.to, this.filters, {this.aboard, this.missed});
+
+  factory Followed.fromJson(Map<String, dynamic> j) => Followed(
+    Journey.fromJson(j['journey'] as Map<String, dynamic>),
+    PlaceRef.fromJson(j['from'] as Map<String, dynamic>),
+    PlaceRef.fromJson(j['to'] as Map<String, dynamic>),
+    Filters.fromJson(j['filters'] as Map<String, dynamic>),
+    aboard: j['aboard'] as int?,
+    missed: j['missed'] as int?,
+  );
+
+  final Journey journey;
+  final PlaceRef from, to;
+  final Filters filters;
+
+  /// What the traveller said: the ride they are on, or the one they missed.
+  final int? aboard, missed;
+
+  Map<String, Object> toJson() => {
+    'journey': journey.toJson(),
+    'from': from.toJson(),
+    'to': to.toJson(),
+    'filters': filters.toJson(),
+    'aboard': ?aboard,
+    'missed': ?missed,
+  };
+
+  Followed say({int? aboard, int? missed}) => Followed(journey, from, to, filters, aboard: aboard, missed: missed);
+
+  /// The same trip with another way to go on.
+  Followed change(Journey way) => Followed(way, from, to, filters, aboard: aboard);
+}
+
+/// What can be taken off the map.
+enum MapLayer { streets, vehicles, buses, unsure }
+
+/// Small file on the phone with everything the app has to remember.
+class Store {
+  Store(this.file);
+
+  static Future<Store> open() async {
+    final dir = await getApplicationSupportDirectory();
+    return Store(File('${dir.path}/state.json'))..load();
+  }
+
+  final File file;
+
+  List<SavedTrip> trips = [...usual];
+  List<PlaceRef> recent = [];
+
+  /// Stations with a star.
+  List<PlaceRef> stations = [];
+  Filters filters = const Filters(deutschlandticket: true);
+  Followed? followed;
+
+  /// The region that is shown, and when its data were last compared with the source.
+  String region = 'karlsruhe';
+  int dataChecked = 0;
+
+  /// How much is fetched by itself, and how the vehicles and the express mode look.
+  LiveSettings live = const LiveSettings();
+  VehicleLook vehicles = const VehicleLook();
+  ExpressLook express = const ExpressLook();
+
+  /// The next departures stand above the stops on the map.
+  bool mapBoards = false;
+
+  /// What the traveller took off the map.
+  Set<MapLayer> hidden = {};
+
+  static const _hbf = PlaceRef('Karlsruhe Hbf', 48.99328, 8.40113);
+  static const usual = [
+    SavedTrip(_hbf, PlaceRef('Stuttgart Hbf', 48.785, 9.18292)),
+    SavedTrip(
+      PlaceRef('Karlsruhe Ebertstraße', 48.99455, 8.39507),
+      PlaceRef('Karlsruhe Mühlburger Tor', 49.0107, 8.3831),
+    ),
+    SavedTrip(PlaceRef('Karlsruhe Europaplatz', 49.00991, 8.39431), _hbf),
+    SavedTrip(_hbf, PlaceRef('Karlsruhe-Durlach', 49.00214, 8.46266)),
+  ];
+
+  void load() {
+    if (!file.existsSync()) return;
+    try {
+      final j = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      trips = [for (final t in j['trips'] as List<dynamic>) SavedTrip.fromJson(t as Map<String, dynamic>)];
+      recent = [for (final p in j['recent'] as List<dynamic>) PlaceRef.fromJson(p as Map<String, dynamic>)];
+      filters = Filters.fromJson(j['filters'] as Map<String, dynamic>);
+      followed = j['followed'] == null ? null : Followed.fromJson(j['followed'] as Map<String, dynamic>);
+      Map<String, dynamic> part(String key) => j[key] as Map<String, dynamic>? ?? const {};
+      region = j['region'] as String? ?? region;
+      dataChecked = j['dataChecked'] as int? ?? 0;
+      live = LiveSettings.fromJson(part('live'));
+      vehicles = VehicleLook.fromJson(part('vehicles'));
+      express = ExpressLook.fromJson(part('express'));
+      mapBoards = j['mapBoards'] as bool? ?? false;
+      stations = [
+        for (final p in j['stations'] as List<dynamic>? ?? const []) PlaceRef.fromJson(p as Map<String, dynamic>),
+      ];
+      hidden = {for (final n in j['hidden'] as List<dynamic>? ?? const []) ?MapLayer.values.asNameMap()[n]};
+    } on Object {
+      // A damaged file must not keep the app from starting.
+      file.renameSync('${file.path}.damaged');
+    }
+  }
+
+  void save() {
+    final part = File('${file.path}.part')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode({
+          'trips': [for (final t in trips) t.toJson()],
+          'recent': [for (final p in recent) p.toJson()],
+          'filters': filters.toJson(),
+          'followed': ?followed?.toJson(),
+          'region': region,
+          'dataChecked': dataChecked,
+          'live': live.toJson(),
+          'vehicles': vehicles.toJson(),
+          'express': express.toJson(),
+          'mapBoards': mapBoards,
+          'stations': [for (final p in stations) p.toJson()],
+          'hidden': [for (final l in hidden) l.name],
+        }),
+        flush: true,
+      );
+    part.renameSync(file.path);
+  }
+}

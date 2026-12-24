@@ -1,0 +1,242 @@
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:material_ui/material_ui.dart';
+import 'package:transi/logic/data.dart';
+import 'package:transi/ui/map_layers.dart';
+import 'package:transi/ui/panels/home_panel.dart';
+import 'package:transi/ui/panels/journey_panel.dart';
+import 'package:transi/ui/panels/map_panel.dart';
+import 'package:transi/ui/panels/run_panel.dart';
+import 'package:transi/ui/panels/station_panel.dart';
+import 'package:transi/ui/panels/ways_panel.dart';
+import 'package:transi/ui/parts.dart';
+import 'package:transi/ui/transit_map.dart';
+import 'package:transit_core/transit_core.dart';
+
+import 'phone.dart';
+
+const ebert = PlaceRef('Karlsruhe Ebertstraße', 48.99455, 8.39507);
+
+/// A few minutes on foot from there.
+const home = PlaceRef('Моё место', 48.9932, 8.3930);
+
+void main() {
+  setUpAll(loadFonts);
+  final evening = localTime(2026, 12, 28, 17, 40);
+  MapController map(WidgetTester t) => t.widget<TransitMap>(find.byType(TransitMap)).controller;
+  final star = find.descendant(of: find.byType(MapPanel), matching: find.text('Ebertstraße'));
+  Finder line(String l) => find.descendant(of: find.byType(StationPanel), matching: find.widgetWithText(LineChip, l));
+
+  testWidgets('the map: a line to find a station, and the nearest usual trip', (tester) async {
+    final s = await Phone.open(tester, evening, here: home);
+    await s.shot('01-map');
+    expect(find.text('Найти станцию'), findsOneWidget);
+    // From Ebertstraße: that is where the traveller is.
+    expect(find.descendant(of: find.byType(TripBar), matching: find.text('Mühlburger Tor')), findsOneWidget);
+    expect(find.textContaining('выйти через', findRichText: true), findsOneWidget);
+    // The panel can be pulled up although little stands in it, and the express mode takes it down.
+    final field = find.text('Найти станцию'), low = tester.getTopLeft(field).dy;
+    await tester.drag(field, const Offset(0, -200));
+    await s.settle();
+    expect(tester.getTopLeft(field).dy, lessThan(low - 150));
+    await s.tap('Экспресс');
+    expect(tester.getTopLeft(field).dy, low);
+    await s.tap('Экспресс');
+
+    await s.tap(find.byType(TripBar));
+    expect(find.byType(WayCard), findsAtLeastNWidgets(2));
+    expect(find.text('Ebertstraße'), findsOneWidget);
+    await s.close();
+  });
+
+  testWidgets('a station is found by a misspelt Cyrillic name and stands in the middle of the free map', (
+    tester,
+  ) async {
+    final s = await Phone.open(tester, evening);
+    await s.tap('Найти станцию');
+    await tester.enterText(find.byType(TextField), 'мюльбур тор');
+    await s.settle();
+    await s.shot('02-picker');
+    await s.tap(find.textContaining('Mühlburger Tor'));
+    expect(find.descendant(of: find.byType(StationPanel), matching: find.text('Mühlburger Tor')), findsOneWidget);
+    await s.shot('03-station');
+    final camera = map(tester).camera, at = camera.latLngToScreenOffset(const LatLng(49.0107, 8.3831));
+    final free = tester.getTopLeft(find.byType(StationPanel)).dy;
+    expect(camera.zoom, greaterThanOrEqualTo(15));
+    expect(at.dx, closeTo(195, 12));
+    expect(at.dy, closeTo((30 + free) / 2, 25));
+    await s.close();
+  });
+
+  testWidgets('a station: its lines can be chosen, a star keeps it on the map', (tester) async {
+    final s = await Phone.open(tester, evening, here: home, prepare: (s) => s.recent = [ebert]);
+    await s.tap('Найти станцию');
+    await s.tap('Karlsruhe Ebertstraße');
+    expect(find.textContaining('идти'), findsOneWidget);
+    expect(line('2'), findsAtLeastNWidgets(2));
+    expect(line('3'), findsAtLeastNWidgets(2));
+    await s.tap(line('3').first);
+    expect(line('2'), findsOneWidget); // only the switch itself is left
+    expect(line('3'), findsAtLeastNWidgets(2));
+    await s.shot('04-station-line');
+    await s.tap('Все');
+    expect(line('2'), findsAtLeastNWidgets(2));
+
+    await s.tap(find.byTooltip('Добавить в мои станции'));
+    expect(s.model.store.stations, [ebert]);
+    await s.swipeBack();
+    expect(find.byType(StationPanel), findsNothing);
+    await s.shot('05-map-star');
+    // The same from the map itself.
+    await s.tap(find.descendant(of: find.byType(StopsLayer), matching: find.text('Ebertstraße')));
+    await s.tap(find.byTooltip('Убрать из моих станций'));
+    expect(s.model.store.stations, isEmpty);
+    await s.close();
+  });
+
+  testWidgets('from a station into the section of the ways, with and without the present place', (tester) async {
+    final s = await Phone.open(tester, evening, prepare: (s) => s.stations = [ebert]);
+    await s.tap(star);
+    await s.tap('Поехать сюда');
+    await s.shot('06-lost');
+    // The phone does not say where it is: that is told, and another start can be chosen.
+    expect(find.textContaining('Телефон не сообщил'), findsOneWidget);
+    Phone.here = const PlaceRef('Моё место', 49.0107, 8.3831);
+    await s.tap('Попробовать ещё раз');
+    expect(find.text('Моё место'), findsOneWidget);
+    expect(find.byType(WayCard), findsAtLeastNWidgets(1));
+
+    // The station still stands where it was.
+    await s.section('Карта');
+    expect(find.byType(StationPanel), findsOneWidget);
+    await s.tap('Поехать отсюда');
+    expect(find.text('Куда?'), findsOneWidget);
+    expect(find.descendant(of: find.byType(WaysPanel), matching: find.text('Ebertstraße')), findsOneWidget);
+    await s.shot('06-ways-from-station');
+    await s.tap('Stuttgart Hbf');
+    expect(find.byType(WayCard), findsAtLeastNWidgets(1));
+    await s.close();
+  });
+
+  testWidgets('ways: the start offers the usual ones, back and swap work', (tester) async {
+    const durlach = PlaceRef('Karlsruhe-Durlach', 49.00214, 8.46266);
+    final s = await Phone.open(tester, evening, prepare: (s) => s.recent = [durlach, ebert]);
+    await s.section('Маршрут');
+    await s.shot('07-ways-empty');
+    expect(find.text('Недавние места'), findsOneWidget);
+    expect(find.text('Мои поездки'), findsOneWidget);
+    expect(find.byTooltip('Назад'), findsNothing);
+    await s.tap('Stuttgart Hbf');
+    await s.shot('08-ways');
+    expect(find.byType(WayCard), findsAtLeastNWidgets(2));
+    // The Deutschlandticket is on from the start: no ICE.
+    expect(find.descendant(of: find.byType(WayCard), matching: find.textContaining('ICE')), findsNothing);
+    double y(String t) => tester.getTopLeft(find.text(t)).dy;
+    expect(y('Hbf'), lessThan(y('Stuttgart Hbf')));
+    await s.tap(find.byTooltip('Поменять местами'));
+    expect(y('Stuttgart Hbf'), lessThan(y('Hbf')));
+    expect(find.byType(WayCard), findsAtLeastNWidgets(1));
+    await s.tap(find.byTooltip('Назад'));
+    expect(find.text('Куда?'), findsOneWidget);
+    await s.close();
+  });
+
+  testWidgets('filters change the ways at once, and what they cost is said', (tester) async {
+    final s = await Phone.open(tester, evening);
+    await s.section('Маршрут');
+    await s.tap('Stuttgart Hbf');
+    final ice = find.descendant(of: find.byType(WayCard), matching: find.textContaining('ICE'));
+    expect(find.textContaining('без Deutschlandticket', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Фильтр стоит вам', findRichText: true), findsOneWidget);
+    await s.see(find.text('Показать'));
+    await s.shot('09-price');
+    await s.tap('Показать');
+    expect(s.model.filters.count, 0);
+    expect(ice, findsWidgets);
+    expect(find.text('Показать'), findsNothing);
+
+    await s.tap('Фильтры');
+    await s.shot('10-filters');
+    await s.tap('Deutschlandticket');
+    await s.tap('Готово');
+    expect(ice, findsNothing);
+    await s.close();
+  });
+
+  testWidgets('every section keeps what stands in it', (tester) async {
+    final s = await Phone.open(tester, evening, prepare: (s) => s.stations = [ebert]);
+    await s.tap(star);
+    await s.tap(line('3').first);
+    map(tester).move(const LatLng(48.9990, 8.3900), 16);
+    await s.section('Маршрут');
+    await s.tap('Stuttgart Hbf');
+    await s.tap(find.byType(WayCard).at(1));
+    final title = tester.widget<Text>(find.textContaining('На месте в').first).data!;
+
+    await s.section('Карта');
+    expect(find.byType(StationPanel), findsOneWidget);
+    expect(line('2'), findsOneWidget); // the choice of the line is still there
+    expect(map(tester).camera.center.latitude, closeTo(48.9990, .0005));
+    expect(map(tester).camera.zoom, 16);
+
+    await s.section('Маршрут');
+    expect(find.byType(JourneyPanel), findsOneWidget);
+    expect(find.text(title), findsOneWidget);
+    // Once more: back to the start of the section.
+    await s.section('Маршрут');
+    expect(find.text('Куда?'), findsOneWidget);
+    await s.section('Карта');
+    await s.section('Карта');
+    expect(find.text('Найти станцию'), findsOneWidget);
+    await s.close();
+  });
+
+  testWidgets('the way back stays inside the section, then leads to the map', (tester) async {
+    final s = await Phone.open(tester, evening, prepare: (s) => s.stations = [ebert]);
+    await s.tap(star);
+    await s.section('Поездки');
+    await s.shot('11-trips');
+    expect(find.text('Мои поездки'), findsOneWidget);
+    expect(find.text('Мои станции'), findsOneWidget);
+    // The next ride of every trip.
+    expect(find.descendant(of: find.byType(HomePanel), matching: find.byType(LineChip)), findsAtLeastNWidgets(4));
+    await s.tap(find.descendant(of: find.byType(HomePanel), matching: find.text('Stuttgart Hbf')));
+    await s.tap(find.byType(WayCard));
+    expect(find.text('Следить за поездкой'), findsOneWidget);
+    await s.shot('12-journey');
+    await s.tap(find.byTooltip('Назад'));
+    expect(find.byType(WayCard), findsAtLeastNWidgets(2));
+    await s.swipeBack();
+    expect(find.text('Мои поездки'), findsOneWidget);
+    await s.swipeBack();
+    // The station was left open there.
+    expect(find.byType(StationPanel), findsOneWidget);
+    await s.swipeBack();
+    expect(find.text('Найти станцию'), findsOneWidget);
+    await s.close();
+  });
+
+  testWidgets('vehicles: a touch opens the run, and they can be taken off the map', (tester) async {
+    final s = await Phone.open(tester, evening);
+    int vehicles() => s.scene.shown.length;
+    expect(vehicles(), greaterThan(5));
+    await s.tapVehicle('5');
+    expect(find.byType(RunPanel), findsOneWidget);
+    expect(vehicles(), 1);
+    await s.shot('14-run-from-map');
+    // The stops behind take one line until they are asked for.
+    final rows = find.byType(CallRow).evaluate().length;
+    await s.tap(find.textContaining('Раньше ещё'));
+    expect(find.byType(CallRow).evaluate().length, greaterThan(rows));
+    await s.tap(find.byTooltip('Назад'));
+    expect(vehicles(), greaterThan(5));
+
+    await s.tap(find.byTooltip('Слои карты'));
+    await s.shot('13-layers');
+    await s.tap('Транспорт без живых данных');
+    expect(vehicles(), 0);
+    expect(s.model.store.hidden, {MapLayer.unsure});
+    await s.close();
+  });
+}

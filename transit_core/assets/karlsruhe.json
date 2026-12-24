@@ -1,0 +1,38 @@
+{
+ "id": "karlsruhe",
+ "name": "Karlsruhe",
+ "center": [
+  49.0094,
+  8.4044
+ ],
+ "radius": 20,
+ "from": "2026-12-24",
+ "until": "2027-01-18",
+ "files": {
+  "pack": {
+   "name": "karlsruhe-f493fd9bc3fd.pack",
+   "size": 379133,
+   "sha256": "f493fd9bc3fd1787c14b8dc4a14b8a075540c31cbfe36bde8217cc95b04ba36d"
+  },
+  "shapes": {
+   "name": "karlsruhe-467b765fe867.shapes",
+   "size": 354234,
+   "sha256": "467b765fe86793da74d7e170a503a5ae4a5f5d7014beb7019842c70932deb9c6"
+  },
+  "streets": {
+   "name": "karlsruhe-34038c583f95.streets",
+   "size": 5878020,
+   "sha256": "34038c583f957b66239277b0a042703bd545f06c619abee01673da659f68f6b3"
+  }
+ },
+ "prefixes": [
+  "Karlsruhe",
+  "KA"
+ ],
+ "rail_box": [
+  48.55,
+  8.0,
+  49.65,
+  9.45
+ ]
+}

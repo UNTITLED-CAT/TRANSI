@@ -1,0 +1,19 @@
+name: transit_core
+description: Offline timetable, route search and trip tracking. Pure Dart, no Flutter needed.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0
+
+# Read by Flutter only: the app takes the region from here.
+flutter:
+  assets:
+    - assets/karlsruhe.json
+    - assets/karlsruhe.pack
+    - assets/karlsruhe.shapes
+    - assets/karlsruhe.streets

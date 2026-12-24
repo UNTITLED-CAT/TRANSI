@@ -1,0 +1,205 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:transit_core/transit_core.dart';
+
+import 'clock.dart';
+import 'data.dart';
+import 'follower.dart';
+import 'online.dart';
+import 'packs.dart';
+import 'settings.dart';
+import 'words.dart';
+
+/// Follows the journey while the app is closed. This base class does nothing: tests and
+/// computers have no such service.
+class FollowService {
+  void Function(Map<dynamic, dynamic> update) onUpdate = (_) {};
+
+  Future<bool> get running async => false;
+
+  /// Starts following what the store holds. False when the phone does not allow it.
+  Future<bool> start({bool ask = true}) async => false;
+  Future<void> reload() async {}
+  Future<void> stop() async {}
+}
+
+class AndroidFollowService extends FollowService {
+  AndroidFollowService() {
+    FlutterForegroundTask.initCommunicationPort();
+    FlutterForegroundTask.addTaskDataCallback((data) => onUpdate(data as Map<dynamic, dynamic>));
+    FlutterForegroundTask.init(
+      androidNotificationOptions: AndroidNotificationOptions(
+        channelId: 'follow',
+        channelName: 'Слежение за поездкой',
+        channelDescription: 'Строка с текущим состоянием, без звука',
+        onlyAlertOnce: true,
+      ),
+      iosNotificationOptions: const IOSNotificationOptions(),
+      foregroundTaskOptions: ForegroundTaskOptions(
+        // The handler itself decides whether it is time to look.
+        eventAction: ForegroundTaskEventAction.repeat(15000),
+        // Following goes on after a restart of the phone or an update of the app.
+        autoRunOnBoot: true,
+        autoRunOnMyPackageReplaced: true,
+        allowWakeLock: true,
+        allowWifiLock: true,
+      ),
+    );
+  }
+
+  @override
+  Future<bool> get running => FlutterForegroundTask.isRunningService;
+
+  @override
+  Future<bool> start({bool ask = true}) async {
+    if (ask && await FlutterForegroundTask.checkNotificationPermission() != NotificationPermission.granted) {
+      await FlutterForegroundTask.requestNotificationPermission();
+    }
+    if (await running) {
+      await reload();
+      return true;
+    }
+    final result = await FlutterForegroundTask.startService(
+      serviceTypes: const [ForegroundServiceTypes.specialUse],
+      serviceId: 7,
+      notificationTitle: 'Слежу за поездкой',
+      notificationText: 'Проверяю рейсы',
+      notificationIcon: const NotificationIcon(metaDataName: 'app.transi.notification_icon'),
+      notificationButtons: const [NotificationButton(id: 'stop', text: 'Закончить')],
+      callback: followInBackground,
+    );
+    return result is ServiceRequestSuccess;
+  }
+
+  @override
+  Future<void> reload() async => FlutterForegroundTask.sendDataToTask('reload');
+
+  @override
+  Future<void> stop() async {
+    if (await running) await FlutterForegroundTask.stopService();
+  }
+}
+
+@pragma('vm:entry-point')
+void followInBackground() => FlutterForegroundTask.setTaskHandler(FollowTask());
+
+/// The part that runs in the service. It has its own memory: the store is how it learns
+/// what to follow.
+class FollowTask extends TaskHandler {
+  final _notes = FlutterLocalNotificationsPlugin();
+  final _online = Online();
+  RegionData? _data;
+  Store? _store;
+  Follower? _follower;
+  int _nextLook = 0;
+  bool _busy = false;
+
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    WidgetsFlutterBinding.ensureInitialized();
+    DartPluginRegistrant.ensureInitialized();
+    await _notes.initialize(
+      settings: const InitializationSettings(android: AndroidInitializationSettings('ic_notification')),
+    );
+    _store = await Store.open();
+    final region = await (await Packs.open()).load(_store!.region);
+    cityNames = region.info.prefixes;
+    _data = RegionData.parse(region.pack, region.shapes);
+    _load();
+    await _look();
+  }
+
+  void _load() {
+    final followed = (_store!..load()).followed, table = _data!.table;
+    final old = _follower;
+    _follower = followed == null ? null : Follower(table, PlaceIndex(table), _online, followed);
+    if (old != null && _follower != null) {
+      _follower!
+        ..trips.addAll(old.trips)
+        ..fetched = old.fetched;
+      // The same plan: what was already told is not told again.
+      if (_sameWay(old.journey, _follower!.journey)) _follower!.policy = old.policy;
+    }
+    _nextLook = 0;
+  }
+
+  static bool _sameWay(Journey? a, Journey? b) =>
+      a != null &&
+      b != null &&
+      [for (final r in a.rides) r.run].join(',') == [for (final r in b.rides) r.run].join(',');
+
+  @override
+  void onRepeatEvent(DateTime timestamp) => unawaited(_look());
+
+  Future<void> _look() async {
+    final f = _follower;
+    if (_busy || f == null || now() < _nextLook) return;
+    _busy = true;
+    try {
+      final wifi = Online.isWifi(await Connectivity().checkConnectivity());
+      _online.allowed = _store!.live.mode(wifi: wifi) != LiveMode.timetable;
+      await f.refresh(now());
+      if (f != _follower) return;
+      final s = f.check(now());
+      if (s == null || s.finished) {
+        await _finish(s == null ? 'Рейсов этой поездки больше нет в расписании' : null);
+        return;
+      }
+      _nextLook = now() + f.pause(s, now()) - 5;
+      final (title, text) = statusLine(f, s, now());
+      await FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text);
+      for (final n in f.policy.decide(s, now: now(), trips: f.trips)) {
+        if (noticeText(n) case (final title, final body)?) await _tell(title, body, urgent: n.urgent);
+      }
+      FlutterForegroundTask.sendDataToMain(f.pack());
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _tell(String title, String body, {required bool urgent}) => _notes.show(
+    id: urgent ? 1 : 2,
+    title: title,
+    body: body,
+    notificationDetails: NotificationDetails(
+      android: AndroidNotificationDetails(
+        urgent ? 'urgent' : 'quiet',
+        urgent ? 'Важное в поездке' : 'Изменения в поездке',
+        importance: urgent ? Importance.max : Importance.low,
+        priority: urgent ? Priority.high : Priority.low,
+        styleInformation: BigTextStyleInformation(body),
+      ),
+    ),
+  );
+
+  Future<void> _finish([String? why]) async {
+    if (why != null) await _tell('Слежение остановлено', why, urgent: false);
+    (_store!..load())
+      ..followed = null
+      ..save();
+    _follower = null;
+    FlutterForegroundTask.sendDataToMain({'stopped': true});
+    await FlutterForegroundTask.stopService();
+  }
+
+  @override
+  void onReceiveData(Object data) {
+    if (data == 'reload' && _data != null) {
+      _load();
+      unawaited(_look());
+    }
+  }
+
+  @override
+  void onNotificationButtonPressed(String id) {
+    if (id == 'stop') unawaited(_finish());
+  }
+
+  @override
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async => _follower = null;
+}

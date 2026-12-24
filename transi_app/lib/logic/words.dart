@@ -1,0 +1,212 @@
+import 'package:transit_core/transit_core.dart';
+
+import 'follower.dart';
+
+/// All sentences that both the screens and the notifications say.
+
+String minutes(int seconds) {
+  final m = (seconds / 60).floor();
+  if (m < 60) return '$m мин';
+  return m % 60 == 0 ? '${m ~/ 60} ч' : '${m ~/ 60} ч ${m % 60} мин';
+}
+
+/// "сейчас", "через 5 мин", or nothing when it has left.
+String until(int time, int now) {
+  final left = time - now;
+  if (left < -30) return 'ушёл';
+  return left < 60 ? 'сейчас' : 'через ${minutes(left)}';
+}
+
+String delayText(int seconds, {required bool live}) {
+  if (!live) return 'по расписанию';
+  final m = (seconds / 60).round();
+  if (m == 0) return 'вовремя';
+  return m > 0 ? 'опаздывает на $m мин' : 'раньше на ${-m} мин';
+}
+
+String transfersText(int n) => switch (n) {
+  0 => 'без пересадок',
+  1 => '1 пересадка',
+  < 5 => '$n пересадки',
+  _ => '$n пересадок',
+};
+
+/// Without the name of the city, which every stop there carries.
+String shortName(String name) {
+  if (_city case (final before, final after)) {
+    final s = name.replaceFirst(before, '').replaceFirst(after, '');
+    return s.isEmpty ? name : s;
+  }
+  return name;
+}
+
+/// Says how the stops of the city begin, such as "Karlsruhe" and "KA".
+set cityNames(List<String> names) {
+  final any = names.map(RegExp.escape).join('|');
+  _city = names.isEmpty ? null : (RegExp('^($any)[ -]+(?=[A-ZÄÖÜ])'), RegExp(', ($any)\$'));
+}
+
+(RegExp, RegExp)? _city;
+
+/// "2 остановки"
+String stopsText(int n) => switch (n % 100) {
+  11 || 12 || 13 || 14 => '$n остановок',
+  _ => switch (n % 10) {
+    1 => '$n остановка',
+    2 || 3 || 4 => '$n остановки',
+    _ => '$n остановок',
+  },
+};
+
+/// "+4 мин", as short as a delay can be said.
+String delaySign(int seconds) {
+  final m = (seconds / 60).round();
+  return m == 0 ? 'вовремя' : (m > 0 ? '+$m мин' : '−${-m} мин');
+}
+
+String modeName(Mode m) => switch (m) {
+  Mode.tram => 'Трамвай',
+  Mode.subway => 'Метро',
+  Mode.suburban => 'S-Bahn',
+  Mode.regional => 'RE и RB',
+  Mode.longDistance => 'ICE и IC',
+  Mode.bus => 'Автобус',
+  Mode.ferry => 'Паром',
+  Mode.other => 'Другое',
+};
+
+String dayText(int time, int now) {
+  final days = _day(time) - _day(now);
+  if (days == 0) return 'сегодня';
+  if (days == 1) return 'завтра';
+  final d = DateTime.fromMillisecondsSinceEpoch((time + localOffset(time)) * 1000, isUtc: true);
+  const week = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+  return '${week[d.weekday - 1]}, ${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}';
+}
+
+int _day(int time) => (time + localOffset(time)) ~/ 86400;
+
+/// The line that stays among the notifications: a title and what comes next.
+(String, String) statusLine(Follower f, TrackStatus s, int now) {
+  final goal = shortName(f.followed.to.name);
+  String track(int ride, {required bool leaving}) {
+    final r = s.rides[ride].ride, t = f.trips[r.run]?.tracks[leaving ? r.board : r.alight];
+    return t == null ? '' : ', путь ${t.$1}';
+  }
+
+  if (s.rides.isEmpty) return ('Пешком до $goal', 'На месте в ${clock(s.arrival)}');
+  if (s.finished) return ('Вы на месте: $goal', 'Слежение закончено');
+  if (s.broken) {
+    return (
+      brokenTitle(s),
+      s.options.isEmpty
+          ? 'Других вариантов пока нет'
+          : 'Есть другой путь, на месте в ${clock(s.options.first.arrival)}',
+    );
+  }
+  final r = s.rides[s.current], line = r.ride.line, there = 'на месте в ${clock(s.arrival)}';
+  final change = s.changes.firstOrNull;
+  if (s.stage == Stage.aboard) {
+    final off = shortName(r.ride.to.name);
+    return (
+      '$line: выйти в ${clock(r.arrival)}, $off${track(s.current, leaving: false)}',
+      change == null
+          ? '${_first(delayText(r.arrivalDelay, live: r.live))}, $there'
+          : 'Дальше ${s.rides[change.index + 1].ride.line} в ${clock(change.departure)}${track(change.index + 1, leaving: true)}, ${spareText(change)}. ${_first(there)}',
+    );
+  }
+  if (s.current >= s.rides.length - 1 && now >= s.rides.last.arrival) return ('Пешком до $goal', _first(there));
+  return (
+    '$line в ${clock(r.departure)}${track(s.current, leaving: true)}, ${until(r.departure, now)}',
+    '${shortName(r.ride.from.name)}, ${delayText(r.departureDelay, live: r.live)}. ${_first(there)}',
+  );
+}
+
+/// What the traveller does next, as short as can be: a lead, the deed, and how long until then.
+({String lead, String deed, String left}) nextStep(Follower f, TrackStatus s, int now) {
+  final goal = shortName(f.followed.to.name);
+  String left(int time) => time - now < 60 ? 'сейчас' : (time - now < 3600 ? minutes(time - now) : clock(time));
+  String track(RideStatus r, int at) => switch (f.trips[r.ride.run]?.tracks[at]) {
+    null => '',
+    (final now, _) => ', путь $now',
+  };
+  if (s.finished) return (lead: 'Поездка закончена', deed: 'Вы на месте', left: '');
+  if (s.broken) return (lead: 'План изменился', deed: brokenTitle(s), left: '');
+  if (s.rides.isEmpty) return (lead: 'На месте в ${clock(s.arrival)}', deed: 'Пешком до $goal', left: left(s.arrival));
+  final r = s.rides[s.current];
+  if (s.stage == Stage.aboard) {
+    return (
+      lead: '${r.ride.line}, ${delayText(r.arrivalDelay, live: r.live)}',
+      deed: 'Выйти: ${shortName(r.ride.to.name)}${track(r, r.ride.alight)}',
+      left: left(r.arrival),
+    );
+  }
+  if (s.current >= s.rides.length - 1 && now >= s.rides.last.arrival) {
+    return (lead: 'На месте в ${clock(s.arrival)}', deed: 'Пешком до $goal', left: left(s.arrival));
+  }
+  final first = s.journey.legs.first, walk = s.stage == Stage.before && first is Walk ? first.seconds : 0;
+  if (walk >= 60 && now < r.departure - walk) {
+    return (
+      lead: '${r.ride.line} в ${clock(r.departure)}${track(r, r.ride.board)}',
+      deed: 'Выйти к ${shortName(r.ride.from.name)}',
+      left: left(r.departure - walk),
+    );
+  }
+  return (
+    lead: '${shortName(r.ride.from.name)}, ${delayText(r.departureDelay, live: r.live)}',
+    deed: '${r.ride.line} в ${clock(r.departure)}${track(r, r.ride.board)}',
+    left: left(r.departure),
+  );
+}
+
+String spareText(ChangeStatus c) {
+  final m = (c.spare / 60).floor();
+  return m < 0 ? 'не хватает ${minutes(-c.spare + 59)}' : (m == 0 ? 'запаса нет' : 'запас $m мин');
+}
+
+String brokenTitle(TrackStatus s) {
+  final off = s.rides.where((r) => r.cancelled).firstOrNull;
+  if (off != null) return '${off.ride.line} в ${clock(off.ride.from.departure)} отменён';
+  final c = s.changes.where((c) => c.risk == Risk.broken).firstOrNull;
+  if (c == null) return '${s.rides[s.current].ride.line} уже ушёл';
+  return 'Пересадка сорвётся: ${shortName(s.rides[c.index].ride.to.name)}';
+}
+
+/// A title and a text, or null when the notice only changes the screen.
+(String, String)? noticeText(Notice n) {
+  final way = n.ways.firstOrNull;
+  String lines(Journey j) => j.rides.map((r) => '${r.line} в ${clock(r.from.departure)}').join(', затем ');
+  final r = n.ride, track = n.platform == null ? '' : ', путь ${n.platform}';
+  return switch (n.kind) {
+    NoticeKind.leave => (
+      'Пора выходить: ${r!.ride.line} в ${clock(r.departure)}$track',
+      '${shortName(r.ride.from.name)}, ${delayText(r.departureDelay, live: r.live)}.',
+    ),
+    NoticeKind.getOff => ('Скоро выходить: ${shortName(r!.ride.to.name)}', _afterGettingOff(n.status, r, track)),
+    NoticeKind.track => (
+      '${r!.ride.line} отправится с пути ${n.platform}',
+      '${shortName(r.ride.from.name)}, в ${clock(r.departure)}.',
+    ),
+    NoticeKind.broken => (
+      brokenTitle(n.status),
+      way == null
+          ? 'Других вариантов на ближайшие часы нет.'
+          : 'Можно так: ${lines(way)}. На месте в ${clock(way.arrival)}.',
+    ),
+    NoticeKind.tight => (
+      'Пересадка впритык: ${spareText(n.change!)}',
+      way == null ? 'Запасного варианта нет.' : 'Если не успеть: ${lines(way)}, на месте в ${clock(way.arrival)}.',
+    ),
+    NoticeKind.recovered => ('План снова держится', 'На месте в ${clock(n.status.arrival)}.'),
+    NoticeKind.faster => ('Есть путь быстрее', '${_first(lines(way!))}. На месте в ${clock(way.arrival)}.'),
+    NoticeKind.timetableOnly || NoticeKind.liveAgain => null,
+  };
+}
+
+String _afterGettingOff(TrackStatus s, RideStatus r, String track) {
+  final next = s.rides.indexOf(r) + 1, there = 'Прибытие в ${clock(r.arrival)}$track.';
+  if (next >= s.rides.length) return there;
+  return '$there Дальше ${s.rides[next].ride.line} в ${clock(s.rides[next].departure)}.';
+}
+
+String _first(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);

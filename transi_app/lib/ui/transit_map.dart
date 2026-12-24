@@ -1,0 +1,599 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:material_ui/material_ui.dart';
+import 'package:transit_core/transit_core.dart';
+
+import '../logic/app_model.dart';
+import '../logic/boards.dart';
+import '../logic/clock.dart';
+import '../logic/data.dart';
+import 'map_boards.dart';
+import 'map_layers.dart';
+import 'parts.dart';
+import 'street_layer.dart';
+import 'theme.dart';
+import 'vehicles.dart';
+
+/// What the map is about at the moment: a station, a run, a journey, or nothing special.
+class MapShow {
+  const MapShow({
+    this.station,
+    this.run,
+    this.board,
+    this.alight,
+    this.journey,
+    this.live,
+    this.followed = false,
+    this.around = false,
+  });
+
+  final PlaceRef? station;
+
+  /// One run, of which the traveller uses the part from [board] to [alight].
+  final Run? run;
+  final int? board, alight;
+  final Journey? journey;
+
+  /// The delays to draw the own runs with. Without it those of the region count.
+  final LiveState? live;
+
+  /// The journey is under way.
+  final bool followed;
+
+  /// The rest of the traffic stays on the map, pale.
+  final bool around;
+
+  /// What the camera goes to. As long as it stays the same, the map stays where it is.
+  Object? get target {
+    if (journey case final j?) return j.rides.map((r) => '${r.run}:${r.board}:${r.alight}').join(',');
+    return run != null ? (run, alight) : station;
+  }
+
+  /// Only the own rides are on the map.
+  bool get alone => (journey != null || run != null) && !around;
+
+  /// The runs that matter.
+  Set<Run> get runs => {?run, ...?journey?.rides.map((r) => r.run)};
+
+  /// The ways of the traveller, one for every ride.
+  List<(Line, List<Point>)> ways(AppModel m) => [
+    if (run case final r?)
+      () {
+        final p = m.table.patternOf(r);
+        return (p.line, m.shapes.along(m.table, p, board ?? 0, alight ?? p.length - 1));
+      }(),
+    for (final r in journey?.rides ?? const <Ride>[])
+      () {
+        final p = m.table.patternOf(r.run);
+        return (p.line, m.shapes.along(m.table, p, r.board, r.alight));
+      }(),
+  ];
+
+  /// Everything that has to be seen.
+  List<LatLng> points(AppModel m) => [
+    if (station case final p?) LatLng(p.lat, p.lon),
+    for (final (_, way) in ways(m))
+      for (final p in way) toMap(p),
+  ];
+}
+
+/// The map: the ground, the stops and the vehicles, which the phone computes itself, and what
+/// [show] asks for.
+class TransitMap extends StatefulWidget {
+  const TransitMap({
+    required this.controller,
+    this.show = const MapShow(),
+    this.covered = 0,
+    this.boards = false,
+    this.idle,
+    this.onStop,
+    this.onVehicle,
+    super.key,
+  });
+
+  final MapController controller;
+  final MapShow show;
+
+  /// Share of the height that a panel hides at the bottom.
+  final double covered;
+
+  /// The next departures stand beside the stops, without a tap.
+  final bool boards;
+
+  /// True while nobody can see the map: then nothing is computed for it.
+  final bool Function()? idle;
+  final ValueChanged<PlaceRef>? onStop;
+  final ValueChanged<Run>? onVehicle;
+
+  @override
+  State<TransitMap> createState() => _TransitMapState();
+}
+
+class _TransitMapState extends State<TransitMap> {
+  Timer? _timer, _frame;
+
+  /// The vehicles, which move by themselves between two looks at the timetable.
+  final scene = VehicleScene();
+  bool _asking = false, _again = false;
+
+  /// What is loaded: the part of the map, and the delays that were reckoned with.
+  LatLngBounds? _loaded;
+  LiveState? _loadedLive;
+
+  // Boards in the express mode.
+  final _rows = <PlaceRef, List<BoardRow>>{};
+  List<MapBoard> _boards = const [];
+  MapCamera? _boardsAt;
+  Timer? _boardsSoon, _placeSoon;
+
+  /// The stops whose departures are kept at hand, with or without a board.
+  List<PlaceRef> _candidatesNow = const [];
+  int _boardsLoaded = 0;
+
+  /// Where stops and boards stand: names of streets give way to them.
+  final _taken = ValueNotifier<List<Rect>>(const []);
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 10), (_) => _refresh());
+    _frame = Timer(Duration.zero, _move);
+  }
+
+  @override
+  void didUpdateWidget(TransitMap old) {
+    super.didUpdateWidget(old);
+    if (old.boards != widget.boards || old.covered != widget.covered) _boardsAt = null;
+    if (old.show.target != widget.show.target || old.show.alone != widget.show.alone) {
+      _boardsAt = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _frame?.cancel();
+    _boardsSoon?.cancel();
+    _placeSoon?.cancel();
+    _taken.dispose();
+    scene.dispose();
+    super.dispose();
+  }
+
+  /// Whether anybody can see the map. While a journey is followed the app lives on in the
+  /// background: no frames, no work.
+  bool get _awake =>
+      mounted &&
+      SchedulerBinding.instance.framesEnabled &&
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      !(widget.idle?.call() ?? false);
+
+  /// Moves the vehicles, as often as it makes a difference at this zoom.
+  void _move() {
+    final awake = _awake;
+    if (awake) scene.advance(exactNow());
+    _frame = Timer(Duration(milliseconds: awake ? (scene.pause * 1000).round() : 300), _move);
+  }
+
+  /// New vehicles set out, departures pass.
+  Future<void> _refresh() async {
+    if (!_awake) return;
+    if (widget.boards && _boardsSoon == null && now() - _boardsLoaded >= ModelScope.read(context).store.express.every) {
+      _boardsSoon = Timer(Duration.zero, _loadBoards);
+    }
+    if (_asking) {
+      _again = true;
+      return;
+    }
+    _asking = true;
+    try {
+      do {
+        _again = false;
+        final m = ModelScope.read(context), b = _around(m.store.vehicles.keep), region = m.region;
+        final runs = await m.vehicles(b.south, b.west, b.north, b.east);
+        if (!mounted) return;
+        final own = widget.show.runs, live = widget.show.live, fresh = region.isFresh(now());
+        final others = fresh ? region : const LiveState.none();
+        scene.load(m.table, m.shapes, {...own, ...runs}, (r) => own.contains(r) ? live ?? others : others, exactNow());
+        _loaded = b;
+        _loadedLive = region;
+        setState(() {});
+      } while (_again);
+    } finally {
+      _asking = false;
+    }
+  }
+
+  /// What is seen and at least [metres] around its middle: coming closer unloads nothing.
+  LatLngBounds _around(double metres) {
+    final b = widget.controller.camera.visibleBounds, c = b.center;
+    final up = metres / 111200, side = up / math.cos(c.latitude * math.pi / 180);
+    final high = math.max(up, b.north - b.south), wide = math.max(side, b.east - b.west);
+    return LatLngBounds.unsafe(
+      north: c.latitude + high,
+      south: c.latitude - high,
+      east: c.longitude + wide,
+      west: c.longitude - wide,
+    );
+  }
+
+  /// Loads at once what the map was moved to, and new delays.
+  void _keepLoaded(AppModel m, MapCamera camera) {
+    final seen = camera.visibleBounds, had = _loaded;
+    if (had == null || _asking) return;
+    if (identical(m.region, _loadedLive) && had.containsBounds(seen)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+  }
+
+  bool Function(VehicleMark) _filter(AppModel m, double zoom) {
+    final own = widget.show.runs, alone = widget.show.alone, hidden = m.store.hidden, look = m.store.vehicles;
+    return (v) {
+      if (own.contains(v.run)) return true;
+      final mode = v.line.mode;
+      if (alone || hidden.contains(MapLayer.vehicles) || hidden.contains(MapLayer.unsure) && !v.live) return false;
+      if (mode == Mode.bus) return zoom >= look.busesFrom && !hidden.contains(MapLayer.buses);
+      return zoom >= look.railsFrom || mode == Mode.longDistance;
+    };
+  }
+
+  // Stops ---------------------------------------------------------------------------------
+
+  /// From how many departures on a stop is worth showing at this zoom.
+  static int _busy(double zoom) => zoom < 14 ? 3000 : (zoom < 15 ? 600 : 0);
+
+  List<MapStop> _stops(AppModel m, MapCamera camera, Set<PlaceRef> boards) {
+    final show = widget.show, out = <MapStop>[], seen = <PlaceRef>{};
+    void add(PlaceRef p, {bool strong = false, Color color = Hue.soft}) {
+      if (seen.add(p)) out.add(MapStop(p, strong: strong, color: color));
+    }
+
+    PlaceRef call(Pattern p, int i) {
+      final s = p.stops[i];
+      return PlaceRef(m.table.stopNames[s], m.table.lat[s], m.table.lon[s]);
+    }
+
+    if (show.station case final p?) add(p, strong: true, color: Hue.accent);
+    final rides = [
+      if (show.run case final r?) (r, show.board ?? 0, show.alight ?? m.table.patternOf(r).length - 1),
+      for (final r in show.journey?.rides ?? const <Ride>[]) (r.run, r.board, r.alight),
+    ];
+    for (final (run, a, b) in rides) {
+      final p = m.table.patternOf(run);
+      for (final i in [a, b]) {
+        add(call(p, i), strong: true, color: Hue.text);
+      }
+    }
+    for (final (run, a, b) in rides) {
+      final p = m.table.patternOf(run), color = lineColor(m.shapes, p.line.name, p.line.mode);
+      if (camera.zoom < 11.5) continue;
+      for (var i = a + 1; i < b; i++) {
+        add(call(p, i), color: color);
+      }
+    }
+    if (show.alone) return out;
+    for (final p in m.store.stations) {
+      add(m.named(p), color: Hue.accent);
+    }
+    boards.forEach(add);
+    if (camera.zoom < 13) return out;
+    if (camera.zoom >= 14) {
+      for (final s in m.streets?.closed ?? const <ClosedStop>[]) {
+        final p = PlaceRef(s.name, s.lat, s.lon);
+        if (seen.add(p)) out.add(MapStop(p, closed: true, color: Hue.closed));
+      }
+    }
+    final box = camera.visibleBounds, busy = _busy(camera.zoom);
+    final places = [
+      for (final p in m.index.places)
+        if (p.calls >= busy && p.lat < box.north && p.lat > box.south && p.lon < box.east && p.lon > box.west) p,
+    ]..sort((a, b) => b.calls - a.calls);
+    for (final p in places.take(120)) {
+      add(PlaceRef.of(p));
+    }
+    return out;
+  }
+
+  /// Where the traveller stands on the screen.
+  static Rect? _mine(AppModel m, MapCamera camera) => switch (m.here) {
+    null => null,
+    final p => Rect.fromCircle(center: camera.latLngToScreenOffset(LatLng(p.lat, p.lon)), radius: 11),
+  };
+
+  // Boards --------------------------------------------------------------------------------
+
+  /// What floats over the map, and what the panel leaves free.
+  (Rect, List<Rect>) _room(BuildContext context, Size size) {
+    final top = MediaQuery.paddingOf(context).top, text = MediaQuery.textScalerOf(context).scale(1);
+    final bottom = size.height * (1 - widget.covered);
+    return (
+      Rect.fromLTRB(4, top + 4, size.width - 4, bottom - 4),
+      [
+        Rect.fromLTRB(size.width - 66, 0, size.width, top + 122),
+        Rect.fromLTRB(0, 0, math.min(size.width, 12 + 214 * text), top + 60),
+        Rect.fromLTRB(0, bottom - 74, 50 + 96 * text, bottom),
+      ],
+    );
+  }
+
+  /// The stops that may get a board: the one beside the traveller first, those that have one
+  /// already, then the nearest to the middle of what can be seen.
+  List<(PlaceRef, Offset)> _candidates(AppModel m, MapCamera camera, Rect free) {
+    final had = {for (final b in _boards) b.place}, busy = _busy(camera.zoom + 1), seen = camera.visibleBounds;
+    final near = _besideMe(m);
+    double rank((PlaceRef, Offset) x) =>
+        x.$1 == near ? -1 : (x.$2 - free.center).distance + (had.contains(x.$1) ? 0 : 1e5);
+    return [
+      for (final p in m.index.places)
+        if (seen.contains(LatLng(p.lat, p.lon)))
+          if (PlaceRef.of(p) case final place
+              when (p.calls >= busy || place == near || m.isStarred(place)) && place != widget.show.station)
+            if (camera.latLngToScreenOffset(LatLng(p.lat, p.lon)) case final at when free.contains(at)) (place, at),
+    ]..sort((a, b) => rank(a).compareTo(rank(b)));
+  }
+
+  /// While the map moves the boards go with their stops. Now and then, and when it stands, they
+  /// are placed anew.
+  void _placeBoards(BuildContext context, AppModel m, MapCamera camera, double scale) {
+    final look = m.store.express;
+    if (!widget.boards || camera.zoom < look.from) {
+      _boards = const [];
+      _boardsAt = null;
+      return;
+    }
+    if (identical(camera, _boardsAt)) return;
+    if (_boardsAt != null && _boards.isNotEmpty) {
+      _boards = [for (final b in _boards) b.to(camera.latLngToScreenOffset(LatLng(b.place.lat, b.place.lon)))];
+      _boardsAt = camera;
+      _placeSoon ??= Timer(const Duration(milliseconds: 250), () {
+        _placeSoon = null;
+        if (mounted) setState(() => _boardsAt = null);
+      });
+      return;
+    }
+    final (free, floating) = _room(context, camera.nonRotatedSize);
+    final stops = _candidates(m, camera, free);
+    _boards = MapBoard.arrange(
+      stops: stops,
+      rows: {for (final e in _rows.entries) e.key: e.value.length},
+      free: free,
+      busy: [...floating, ?_mine(m, camera)],
+      scale: scale,
+      most: look.most,
+      had: {for (final b in _boards) b.place: b},
+    );
+    _boardsAt = camera;
+    _candidatesNow = [for (final (p, _) in stops.take(look.most * 3 ~/ 2)) p];
+    if (_candidatesNow.any((p) => !_rows.containsKey(p))) {
+      _boardsSoon ??= Timer(const Duration(milliseconds: 100), _loadBoards);
+    }
+  }
+
+  /// The stop nearest to the traveller, unless hardly anything runs there.
+  PlaceRef? _besideMe(AppModel m) {
+    if (identical(m.here, _nearOf)) return _near;
+    _nearOf = m.here;
+    return _near = m.nearest([
+      for (final p in m.index.places)
+        if (p.calls >= 100) PlaceRef.of(p),
+    ]);
+  }
+
+  PlaceRef? _near, _nearOf;
+
+  Future<void> _loadBoards() async {
+    if (!mounted) return;
+    // Those that are seen come first: only a few are asked for online.
+    final places = {for (final b in _boards) b.place, ..._candidatesNow}.toList();
+    _boardsLoaded = now();
+    final rows = await ModelScope.read(context).mapBoards(places, ask: 3);
+    _boardsSoon = null;
+    if (!mounted) return;
+    setState(() {
+      _rows
+        ..clear()
+        ..addAll({for (final (i, p) in places.indexed) p: rows[i]});
+      // The map may have moved on meanwhile.
+      _boardsAt = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ModelScope.of(context), show = widget.show, ways = show.ways(m);
+    return FlutterMap(
+      mapController: widget.controller,
+      options: MapOptions(
+        initialCenter: LatLng(m.info.lat - .005 - widget.covered * .028, m.info.lon - .004),
+        initialZoom: 13.4,
+        minZoom: 8,
+        maxZoom: 18,
+        backgroundColor: Hue.land,
+        backgroundGridOptions: null,
+        interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+        onMapReady: () => WidgetsBinding.instance.addPostFrameCallback((_) => _refresh()),
+      ),
+      children: [
+        _Ground(on: !m.store.hidden.contains(MapLayer.streets), taken: _taken),
+        if (ways.isNotEmpty) PolylineLayer(polylines: _lines(m, show, ways)),
+        Builder(builder: (context) => _overlay(context, m)),
+        if (m.here case final here?) IgnorePointer(child: MarkerLayer(markers: [_me(here)])),
+      ],
+    );
+  }
+
+  /// Everything that depends on where the camera is.
+  Widget _overlay(BuildContext context, AppModel m) {
+    final camera = MapCamera.of(context), size = camera.nonRotatedSize;
+    final scale = (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.35);
+    _placeBoards(context, m, camera, scale);
+    // While the map moves another load may have dropped the departures of a board.
+    final boards = [
+      for (final b in _boards)
+        if (_rows[b.place]?.isNotEmpty ?? false) b,
+    ];
+    final taken = [for (final b in boards) b.box], kept = {for (final b in boards) b.place};
+    final stops = PlacedStop.all(
+      camera,
+      _stops(m, camera, kept),
+      taken: taken,
+      kept: kept,
+      here: _mine(m, camera),
+      scale: scale,
+    );
+    _taken.value = [
+      ...taken,
+      for (final s in stops) ...[s.dot, ?s.name],
+    ];
+    _keepLoaded(m, camera);
+    scene.show(
+      VehicleView(
+        camera: camera,
+        free: Rect.fromLTRB(2, 2, size.width - 2, size.height * (1 - widget.covered)),
+        shapes: m.shapes,
+        look: m.store.vehicles,
+        on: _filter(m, camera.zoom),
+        own: widget.show.runs,
+        // A number must not hide a stop or what the screen is about, nor lie below a button.
+        taken: [
+          ...taken,
+          ..._room(context, size).$2,
+          for (final s in stops) ...[
+            s.dot,
+            if (s.stop.strong || kept.contains(s.stop.place) || m.isStarred(s.stop.place)) ?s.name,
+          ],
+        ],
+        names: [for (final s in stops) ?s.name],
+      ),
+      exactNow(),
+    );
+    return Stack(
+      children: [
+        VehiclesLayer(scene),
+        StopsLayer(stops, scale: scale, onStop: widget.onStop),
+        LabelsLayer(scene, onVehicle: widget.onVehicle),
+        BoardsLayer(
+          boards: boards,
+          rows: _rows,
+          screen: (p) => camera.latLngToScreenOffset(LatLng(p.lat, p.lon)),
+          scale: scale,
+          glide: m.store.express.glide,
+          onTap: (p) => widget.onStop?.call(p),
+        ),
+        Positioned(
+          right: 6,
+          bottom: size.height * widget.covered + 4,
+          child: IgnorePointer(
+            child: Text(
+              m.streets == null ? '© OpenStreetMap' : '© OpenStreetMap, Overture Maps',
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(fontSize: 10.5, color: Hue.soft, background: Paint()..color = const Color(0xB3FFFFFF)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The way of the traveller in the colours of the lines, dots where it goes on foot. Of a
+  /// single run the rest is there too, pale.
+  static List<Polyline> _lines(AppModel m, MapShow show, List<(Line, List<Point>)> ways) => [
+    if (show.run case final r?)
+      () {
+        final p = m.table.patternOf(r);
+        return Polyline(
+          points: [for (final q in m.shapes.along(m.table, p, 0, p.length - 1)) toMap(q)],
+          color: Color.lerp(lineColor(m.shapes, p.line.name, p.line.mode), Colors.white, .6)!,
+          strokeWidth: 4,
+        );
+      }(),
+    for (final (i, (_, way)) in ways.indexed)
+      if (i > 0)
+        Polyline(
+          points: [toMap(ways[i - 1].$2.last), toMap(way.first)],
+          color: Hue.soft,
+          strokeWidth: 4,
+          pattern: const StrokePattern.dotted(),
+        ),
+    for (final (line, way) in ways)
+      Polyline(
+        points: [for (final p in way) toMap(p)],
+        color: Color.alphaBlend(Colors.white30, lineColor(m.shapes, line.name, line.mode)),
+        strokeWidth: 5,
+        borderStrokeWidth: 1,
+        borderColor: Colors.white,
+      ),
+  ];
+
+  static Marker _me(PlaceRef here) => Marker(
+    point: LatLng(here.lat, here.lon),
+    width: 34,
+    height: 34,
+    child: const DecoratedBox(
+      decoration: BoxDecoration(color: Color(0x331A73E8), shape: BoxShape.circle),
+      child: Center(
+        child: SizedBox.square(
+          dimension: 18,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Color(0xFF1A73E8),
+              shape: BoxShape.circle,
+              border: Border.fromBorderSide(BorderSide(color: Colors.white, width: 3)),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The ground under everything else: streets, or only the network of rails when the traveller
+/// wants no streets.
+class _Ground extends StatelessWidget {
+  const _Ground({required this.on, required this.taken});
+
+  final bool on;
+  final ValueListenable<List<Rect>> taken;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ModelScope.read(context), streets = m.streets;
+    return on && streets != null
+        ? StreetLayer(streets: streets, taken: taken)
+        : PolylineLayer(polylines: _network(m), simplificationTolerance: .6);
+  }
+
+  static List<Polyline>? _tracks;
+  static Timetable? _tracksOf;
+
+  /// Every stretch of track once.
+  static List<Polyline> _network(AppModel m) {
+    if (identical(_tracksOf, m.table)) return _tracks!;
+    final seen = <(int, int)>{}, out = <Polyline>[];
+    for (final p in m.table.patterns) {
+      if (p.line.mode == Mode.bus || p.line.mode == Mode.longDistance) continue;
+      for (var i = 0; i + 1 < p.length; i++) {
+        final a = p.stops[i], b = p.stops[i + 1];
+        if (!seen.add((math.min(a, b), math.max(a, b)))) continue;
+        final way = m.shapes.between(a, b);
+        if (way == null && distance(m.table.lat[a], m.table.lon[a], m.table.lat[b], m.table.lon[b]) > 1500) continue;
+        out.add(
+          Polyline(
+            points: [
+              for (final q in way ?? [(m.table.lat[a], m.table.lon[a]), (m.table.lat[b], m.table.lon[b])]) toMap(q),
+            ],
+            color: Hue.rails,
+            strokeWidth: 2,
+          ),
+        );
+      }
+    }
+    _tracksOf = m.table;
+    return _tracks = out;
+  }
+}
