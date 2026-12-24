@@ -27,6 +27,20 @@ int? timeOf(Object? s) {
   return t == null ? null : t.millisecondsSinceEpoch ~/ 1000;
 }
 
+/// A line that only the online source knows, with its own colour: the same number stands for
+/// another line in every city.
+class OnlineLine extends Line {
+  OnlineLine(String name, this.kind, this.colour, [String operator = '']) : super(name, -1, operator);
+
+  final Mode kind;
+
+  /// 0xRRGGBB as the operator uses it, or null.
+  final int? colour;
+
+  @override
+  Mode get mode => kind;
+}
+
 /// A departure or a call of a trip as the online source sees it.
 class OnlineCall {
   OnlineCall._(
@@ -39,6 +53,8 @@ class OnlineCall {
     this.live = false,
     bool off = false,
   }) : place = place['name'] as String? ?? '',
+       stopId = place['stopId'] as String? ?? '',
+       stationId = place['parentId'] as String? ?? '',
        lat = (place['lat'] as num).toDouble(),
        lon = (place['lon'] as num).toDouble(),
        plannedArrival = timeOf(place['scheduledArrival']),
@@ -63,6 +79,9 @@ class OnlineCall {
 
   /// Name of the stop.
   final String place;
+
+  /// The stop and its station as the source calls them, or empty.
+  final String stopId, stationId;
   final double lat, lon;
   final int? plannedArrival, arrival, plannedDeparture, departure;
   final String? plannedTrack, track;
@@ -149,8 +168,25 @@ OnlineTrip? readTrip(Map<String, dynamic> answer, Timetable table, Ride ride, {S
   final legs = answer['legs'] as List<dynamic>? ?? const [];
   if (legs.isEmpty) return null;
   final leg = legs.first as Map<String, dynamic>;
-  final off = leg['cancelled'] == true, live = leg['realTime'] == true;
-  final calls = readCalls(leg);
+  return _lay(
+    readCalls(leg),
+    ride,
+    id,
+    leg['displayName'] as String? ?? '',
+    live: leg['realTime'] == true,
+    off: leg['cancelled'] == true,
+  );
+}
+
+OnlineTrip? _lay(
+  List<OnlineCall> calls,
+  Ride ride,
+  String id,
+  String name, {
+  required bool live,
+  required bool off,
+  bool isPart = false,
+}) {
   final n = ride.calls.length, found = <int, OnlineCall>{};
   var next = 0;
   for (var i = 0; i < n; i++) {
@@ -168,7 +204,7 @@ OnlineTrip? readTrip(Map<String, dynamic> answer, Timetable table, Ride ride, {S
       }
     }
   }
-  if (!found.containsKey(ride.board) || !found.containsKey(ride.alight)) return null;
+  if (isPart ? found.length < 2 : !found.containsKey(ride.board) || !found.containsKey(ride.alight)) return null;
 
   RunLive? state;
   if (live || off || found.values.any((c) => c.cancelled)) {
@@ -191,7 +227,7 @@ OnlineTrip? readTrip(Map<String, dynamic> answer, Timetable table, Ride ride, {S
     }
     state = RunLive(arr, dep, skip, cancelled: off || skip.every((s) => s == 1));
   }
-  return OnlineTrip(id, leg['displayName'] as String? ?? '', state, {
+  return OnlineTrip(id, name, state, {
     for (final e in found.entries)
       if (e.value.track case final track?) e.key: (track, e.value.plannedTrack),
   });
@@ -285,24 +321,29 @@ String planPath(
 
 /// A ride of an online way.
 class OnlineRide {
-  OnlineRide._(this.ride, this.number, this.colour, this.from, this.to, this.live, this.cancelled);
+  OnlineRide._(this.ride, this.name, this.line, this.calls, this.live, this.cancelled);
 
   /// Its run is -1: the pack does not know it. Of its stops only the first and the last are there.
   final Ride ride;
 
-  /// "4735" for a train that has a line as well, or empty.
-  final String number;
+  /// "RE1 (19677)", where the [line] is only "RE1".
+  final String name;
+  final OnlineLine line;
 
-  /// 0xRRGGBB as the operator uses it, or null.
-  final int? colour;
-  final OnlineCall from, to;
+  /// From where the traveller gets on to where they get off.
+  final List<OnlineCall> calls;
+  OnlineCall get from => calls.first;
+  OnlineCall get to => calls.last;
   final bool live, cancelled;
 
   int get departure => from.departure ?? ride.from.departure;
   int get arrival => to.arrival ?? to.departure ?? ride.to.arrival;
+
+  /// What this says about [other], the same trip in a timetable, where it may have more stops.
+  OnlineTrip? over(Ride other) => _lay(calls, other, ride.tripId, name, live: live, off: cancelled, isPart: true);
 }
 
-/// A way that was found online. It can be looked at, not followed: its trips are not in the pack.
+/// A way that was found online. Its trips are not in the pack: a [TripBook] takes them in.
 class OnlineJourney {
   OnlineJourney(this.way, this.rides);
 
@@ -331,8 +372,13 @@ List<OnlineJourney> readPlan(Map<String, dynamic> answer, String from, String to
         continue;
       }
       final live = l['realTime'] == true, name = (l['displayName'] ?? l['routeShortName'] ?? '?') as String;
-      final start = OnlineCall._(a, live: live), end = OnlineCall._(b, live: live);
-      final parts = RegExp(r'^(.+?) \((\d+)\)$').firstMatch(name);
+      final all = readCalls(l), start = all.first, end = all.last;
+      final line = OnlineLine(
+        name.replaceFirst(RegExp(r' \(\d+\)$'), ''),
+        modeOf(l['mode'] as String),
+        int.tryParse(l['routeColor'] as String? ?? '', radix: 16),
+        l['agencyName'] as String? ?? '',
+      );
       Call call(OnlineCall c) {
         final at = c.plannedDeparture ?? c.plannedArrival!;
         return Call(c.place, c.lat, c.lon, c.plannedArrival ?? at, at);
@@ -343,19 +389,19 @@ List<OnlineJourney> readPlan(Map<String, dynamic> answer, String from, String to
           -1,
           l['tripId'] as String? ?? '',
           '',
-          parts?[1] ?? name,
-          modeOf(l['mode'] as String),
+          line.name,
+          line.mode,
           l['headsign'] as String? ?? '',
           0,
           1,
           [call(start), call(end)],
           departure: start.departure,
           arrival: end.arrival ?? end.departure,
+          own: line,
         ),
-        parts?[2] ?? '',
-        int.tryParse(l['routeColor'] as String? ?? '', radix: 16),
-        start,
-        end,
+        name,
+        line,
+        all,
         live,
         l['cancelled'] == true,
       );

@@ -56,7 +56,7 @@ class RideChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      LineChip(ride.line, ride.mode, operator: ModelScope.of(context).operatorOf(ride), size: size);
+      LineChip(ride.line, ride.mode, color: rideColor(ModelScope.of(context).shapes, ride), size: size);
 }
 
 /// The number of a line in a box of a size that is given: long numbers get smaller letters.

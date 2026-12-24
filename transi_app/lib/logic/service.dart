@@ -7,6 +7,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:transit_core/transit_core.dart';
 
+import 'book_file.dart';
 import 'cells.dart';
 import 'clock.dart';
 import 'data.dart';
@@ -105,6 +106,7 @@ class FollowTask extends TaskHandler {
   RegionInfo? _info;
   CellStore? _cells;
   Store? _store;
+  BookFile? _books;
   Usage? _usage;
   Follower? _follower;
   int _nextLook = 0;
@@ -121,6 +123,7 @@ class FollowTask extends TaskHandler {
       settings: const InitializationSettings(android: AndroidInitializationSettings('ic_notification')),
     );
     _store = await Store.open();
+    _books = BookFile.of(_store!);
     _usage = Usage.ofService(_store!.file.parent);
     final region = await (await Packs.open()).load(_store!.region);
     cityNames = region.info.prefixes;
@@ -132,17 +135,20 @@ class FollowTask extends TaskHandler {
   }
 
   Future<void> _load() async {
-    final followed = (_store!..load()).followed;
+    final followed = (_store!..load()).followed, isFar = followed?.isFar ?? false;
+    final book = isFar ? _books!.read() : null;
     final more = await _cells!.following(followed, _info!, _region!.table);
     final table = (_data = _region!.join(more)).table;
     final old = _follower;
-    _follower = followed == null ? null : Follower(table, PlaceIndex(table), _online, followed);
+    _follower = followed == null
+        ? null
+        : book != null
+        ? Follower.far(book, _online, followed)
+        : Follower(table, PlaceIndex(table), _online, followed);
     if (old != null && _follower != null) {
-      _follower!
-        ..trips.addAll(old.trips)
-        ..fetched = old.fetched;
+      _follower!.takeOver(old);
       // The same plan: what was already told is not told again.
-      if (_sameWay(old.journey, _follower!.journey)) {
+      if (_follower!.isSameWay(old)) {
         _follower!.policy = old.policy;
       } else {
         unawaited(_clear());
@@ -154,11 +160,6 @@ class FollowTask extends TaskHandler {
       ..getOffAhead = notices.getOffAhead;
     _nextLook = 0;
   }
-
-  static bool _sameWay(Journey? a, Journey? b) =>
-      a != null &&
-      b != null &&
-      [for (final r in a.rides) r.run].join(',') == [for (final r in b.rides) r.run].join(',');
 
   @override
   void onRepeatEvent(DateTime timestamp) => unawaited(_look());
@@ -173,6 +174,7 @@ class FollowTask extends TaskHandler {
       await f.refresh(now());
       _usage!.note(wifi: wifi);
       if (f != _follower) return;
+      if (f.book case final book?) _books!.write(book);
       final s = f.check(now());
       if (s == null || s.finished) {
         await _finish(s == null ? 'Рейсов этой поездки больше нет в расписании' : null);
@@ -230,6 +232,7 @@ class FollowTask extends TaskHandler {
       ..followed = null
       ..save();
     _follower = null;
+    _books!.drop();
     FlutterForegroundTask.sendDataToMain({'stopped': true});
     await FlutterForegroundTask.stopService();
   }

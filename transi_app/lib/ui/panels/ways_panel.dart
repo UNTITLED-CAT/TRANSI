@@ -46,6 +46,9 @@ class _WaysPanelState extends State<WaysPanel> {
   /// What was found online, by its way: there the region on the phone does not reach.
   final _far = Map<Journey, OnlineJourney>.identity();
 
+  /// When that was.
+  int _foundAt = 0;
+
   /// The internet was needed and did not answer.
   bool _silent = false;
 
@@ -90,6 +93,7 @@ class _WaysPanelState extends State<WaysPanel> {
     if (found == null) return own.isEmpty ? null : own;
     // The same way from the phone is worth more: it can be followed.
     String times(Journey j) => j.rides.map((r) => r.from.departure).join(',');
+    _foundAt = now();
     final had = {for (final w in own) times(w)}, all = [...own];
     for (final f in found) {
       if (!had.add(times(f.way))) continue;
@@ -150,6 +154,16 @@ class _WaysPanelState extends State<WaysPanel> {
         if (had.add(_key(w))) w,
     ];
     setState(() => _ways = later ? [...ways, ...fresh] : [...fresh, ...ways]);
+  }
+
+  void _open(Journey way, ShellState shell) {
+    final far = _far[way], q = _query!;
+    if (far == null) return shell.push(JourneyView(way, q.from, q.to));
+    // The other ways come along: they are what is left when this one fails at its start.
+    final book = TripBook(way.departure);
+    _far.values.where((w) => (w.way.departure - way.departure).abs() < 7200).forEach((w) => book.addWay(w, _foundAt));
+    final own = book.bind(far);
+    own == null ? shell.say('Эту поездку не удалось открыть') : shell.push(JourneyView(own, q.from, q.to, book: book));
   }
 
   void _change(VoidCallback what) {
@@ -393,14 +407,7 @@ class _WaysPanelState extends State<WaysPanel> {
           ),
           const SizedBox(height: 10),
         ],
-        WayList(
-          ways,
-          colors: (w) => _far[w]?.rides.map((r) => farColor(r.colour, r.ride.mode)).toList(),
-          onTap: (w) => shell.push(switch (_far[w]) {
-            final far? => FarView(far, _query!.from, _query!.to),
-            null => JourneyView(w, _query!.from, _query!.to),
-          }),
-        ),
+        WayList(ways, onTap: (w) => _open(w, shell)),
       ],
       if (_free case final free?) ...[const SizedBox(height: 10), _Price(free, ways ?? const [], m.filters)],
       if (ways != null && ways.isNotEmpty)

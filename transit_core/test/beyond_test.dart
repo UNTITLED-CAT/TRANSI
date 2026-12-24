@@ -19,7 +19,7 @@ void main() {
     final ways = readPlan(answers['plan'] as Map<String, dynamic>, 'A', 'B');
     expect(ways, hasLength(2));
     final w = ways.first;
-    expect([for (final r in w.rides) (r.ride.line, r.number)], [('RE2', '4727'), ('RB26', '17123')]);
+    expect([for (final r in w.rides) (r.ride.line, trainNumber(r.name))], [('RE2', '4727'), ('RB26', '17123')]);
     expect(w.way.transfers, 1);
     expect(w.rides.first.ride.from.name, 'Karlsruhe Hauptbahnhof');
     expect(w.rides.first.from.track, '7');

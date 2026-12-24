@@ -12,8 +12,7 @@ import '../theme.dart';
 import '../transit_map.dart';
 import 'run_panel.dart';
 
-/// All stops of a trip that only the internet knows, and where it is now. It can be looked at, not
-/// followed.
+/// All stops of a trip that only the internet knows, and where it is now.
 class FarRunPanel extends StatefulWidget {
   const FarRunPanel(this.trip, this.line, {this.run, super.key});
 

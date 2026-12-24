@@ -8,12 +8,12 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:material_ui/material_ui.dart';
 import 'package:transit_core/transit_core.dart';
 
+import '../logic/clock.dart';
 import '../logic/beyond.dart';
 import '../logic/chain.dart';
 import '../logic/data.dart';
 import 'over_map.dart';
 import 'panels/chain_panel.dart';
-import 'panels/far_panel.dart';
 import 'panels/far_run_panel.dart';
 import 'panels/home_panel.dart';
 import 'panels/journey_panel.dart';
@@ -134,32 +134,21 @@ class ChainView extends View {
   Widget panel() => ChainPanel(draft, links: links);
 }
 
-/// A way that was found online, beyond the region on the phone.
-class FarView extends View {
-  const FarView(this.journey, this.from, this.to);
-
-  final OnlineJourney journey;
-  final PlaceRef from, to;
-
-  @override
-  double get height => Shell.full;
-
-  @override
-  Widget panel() => FarPanel(journey, from, to);
-}
-
 /// A journey that is looked at.
 class JourneyView extends View {
-  const JourneyView(this.journey, this.from, this.to, {this.fromChain = false});
+  const JourneyView(this.journey, this.from, this.to, {this.book, this.fromChain = false});
 
   final Journey journey;
   final PlaceRef from, to;
+
+  /// Has the trips when the timetable of the phone does not.
+  final TripBook? book;
 
   /// The parts that it was put together from lie under it.
   final bool fromChain;
 
   @override
-  Widget panel() => JourneyPanel(journey, from, to, fromChain: fromChain);
+  Widget panel() => JourneyPanel(journey, from, to, book: book, fromChain: fromChain);
 }
 
 /// The journey under way. There is one, and it stands in the section of the trips.
@@ -184,9 +173,12 @@ enum Section {
 }
 
 class _Entry {
-  _Entry(this.view);
+  _Entry(this.view, {this.picked = false});
 
   final View view;
+
+  /// It was chosen on the map or searched for: a new choice, not a closer look at the view below.
+  final bool picked;
   late final Widget panel = view.panel();
   final key = GlobalKey();
   final show = ValueNotifier<MapShow>(const MapShow());
@@ -313,17 +305,56 @@ class ShellState extends State<Shell> {
     _settle(_heightOf(view), 0);
   }
 
+  /// Shows what was chosen on the map. What was chosen before stays below, for the way back.
+  void pick(View view) {
+    _keep();
+    setState(() {
+      _views.add(_Entry(view, picked: true));
+      // Nobody goes back that far, and every view costs a little.
+      final picked = [
+        for (final e in _views)
+          if (e.picked) e,
+      ];
+      if (picked.length > _choices) _views.remove(picked.first);
+    });
+    _settle(_heightOf(view), 0);
+  }
+
+  static const _choices = 12;
+
   /// Puts [view] in place of the one on top.
   void replace(View view) {
     setState(() => _views.last = _Entry(view));
     _settle(_heightOf(view), 0);
   }
 
+  /// The arrow in the app: to what was open before, and to its place on the map.
   void back() {
     if (_views.length == 1) return go(Section.values.first);
     setState(_views.removeLast);
+    // The map may have been moved on in search of what was chosen next.
+    _top.aimed = null;
     _restore();
   }
+
+  /// The back button of the phone. It lets go of what was chosen on the map, all at once, and the map
+  /// stays where it is. Other views it closes one by one. At the very start it takes two to leave.
+  void _phoneBack() {
+    if (_top.picked) {
+      setState(() => _views.removeRange(_views.lastIndexWhere((e) => !e.picked) + 1, _views.length));
+      return _restore(move: false);
+    }
+    if (_views.length > 1 || _section != Section.values.first) return back();
+    final last = _leaving;
+    _leaving = exactNow();
+    if (last != null && _leaving! - last < _twice.inMilliseconds / 1000) return unawaited(SystemNavigator.pop());
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Нажмите «Назад» ещё раз, чтобы выйти'), duration: _twice));
+  }
+
+  static const _twice = Duration(milliseconds: 2500);
+  double? _leaving;
 
   /// Shows another section as it was left. The present one again leads back to its start.
   void go(Section section) {
@@ -360,9 +391,9 @@ class ShellState extends State<Shell> {
   }
 
   /// Follows a journey and shows it where it lives from now on.
-  Future<void> follow(Journey journey, PlaceRef from, PlaceRef to, {int? aboard}) async {
+  Future<void> follow(Journey journey, PlaceRef from, PlaceRef to, {TripBook? book, int? aboard}) async {
     final m = ModelScope.read(context);
-    await m.follow(journey, from, to);
+    await m.follow(journey, from, to, book: book);
     if (aboard != null) await m.say(aboard: aboard);
     if (!mounted || !_following) return;
     // What led here is done: the ways stay, the map goes back to its start and shows the route.
@@ -389,10 +420,11 @@ class ShellState extends State<Shell> {
     ..scroll = _scroll?.hasClients ?? false ? _scroll!.offset : 0
     ..camera = _map.camera;
 
-  void _restore() {
+  void _restore({bool move = true}) {
     if (!mounted) return;
     final e = _top;
     _settle(e.height ?? _heightOf(e.view), e.scroll ?? 0);
+    if (!move) return;
     if (e.camera case final c?) _map.move(c.center, c.zoom);
     _aim(e);
   }
@@ -527,9 +559,9 @@ class ShellState extends State<Shell> {
     return _ShellScope(
       this,
       child: PopScope(
-        canPop: _views.length == 1 && _section == Section.values.first,
+        canPop: false,
         onPopInvokedWithResult: (did, _) {
-          if (!did) back();
+          if (!did) _phoneBack();
         },
         child: AnnotatedRegion(
           value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
@@ -591,14 +623,14 @@ class ShellState extends State<Shell> {
               resting: () => _top.view is MapView,
               onStop: (p) {
                 if (top.view case StationView(:final place) when place == p) return;
-                top.view is StationView ? replace(StationView(p)) : push(StationView(p));
+                pick(StationView(p));
               },
               onVehicle: (r) {
                 if (top.view case RunView(:final run) || FarRunView(run: final run?) when run == r) return;
+                if (top.show.value.trip(r) case final t?) return push(FarRunView(t.id, t.line, run: r));
                 final far = m.beyond?.find(r);
                 if (far == null && Beyond.isFar(r)) return;
-                final next = far == null ? RunView(r) : FarRunView(far.trip, far.line, run: r);
-                top.view is RunView || top.view is FarRunView ? replace(next) : push(next);
+                pick(far == null ? RunView(r) : FarRunView(far.trip, far.line, run: r));
               },
             ),
           ),

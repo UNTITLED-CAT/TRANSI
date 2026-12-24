@@ -122,12 +122,9 @@ TextScaler _stripScaler(BuildContext context) => MediaQuery.textScalerOf(context
 
 /// What a journey is made of, over the full width.
 class WayStrip extends StatelessWidget {
-  const WayStrip(this.way, {this.colors, super.key});
+  const WayStrip(this.way, {super.key});
 
   final Journey way;
-
-  /// Of the rides. Null: those of the lines in the region.
-  final List<Color>? colors;
 
   static const height = 22.0, _gap = 2.0;
   static const _number = TextStyle(fontFamily: 'Roboto', fontSize: 13, fontWeight: FontWeight.w700, height: 1.2);
@@ -172,16 +169,7 @@ class WayStrip extends StatelessWidget {
                       width: math.max(0, w[i] - .01),
                       child: p.ride < 0
                           ? StripSign(p.piece, walk: p.walk)
-                          : StripRide(
-                              rides[p.ride].line,
-                              colors?[p.ride] ??
-                                  lineColor(
-                                    m.shapes,
-                                    rides[p.ride].line,
-                                    rides[p.ride].mode,
-                                    m.operatorOf(rides[p.ride]),
-                                  ),
-                            ),
+                          : StripRide(rides[p.ride].line, rideColor(m.shapes, rides[p.ride])),
                     ),
                 ],
               );
@@ -300,11 +288,10 @@ class _RenderClockLine extends RenderBox {
 
 /// Arrival first: that is what the ways are compared by. Every card is equally high.
 class WayCard extends StatelessWidget {
-  const WayCard(this.way, this.scale, {required this.onTap, this.colors, this.chosen = false, super.key});
+  const WayCard(this.way, this.scale, {required this.onTap, this.chosen = false, super.key});
 
   final Journey way;
   final TimeScale scale;
-  final List<Color>? colors;
   final bool chosen;
   final VoidCallback onTap;
 
@@ -342,7 +329,7 @@ class WayCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 9),
-          WayStrip(w, colors: colors),
+          WayStrip(w),
           const SizedBox(height: 4),
           ClockLine(w.departure, w.arrival, scale),
           const SizedBox(height: 7),
@@ -395,11 +382,10 @@ class _Line extends StatelessWidget {
 
 /// The ways on one clock, whose hours stay in sight while the list is scrolled.
 class WayList extends StatefulWidget {
-  const WayList(this.ways, {required this.onTap, this.colors, this.isChosen, this.back = Colors.white, super.key});
+  const WayList(this.ways, {required this.onTap, this.isChosen, this.back = Colors.white, super.key});
 
   final List<Journey> ways;
   final void Function(Journey way) onTap;
-  final List<Color>? Function(Journey way)? colors;
   final bool Function(Journey way)? isChosen;
 
   /// What the list lies on.
@@ -443,13 +429,7 @@ class _WayListState extends State<WayList> {
                 const SizedBox(height: _Hours.height),
                 for (final (i, w) in ways.indexed) ...[
                   if (i > 0) const SizedBox(height: 10),
-                  WayCard(
-                    w,
-                    scale,
-                    colors: widget.colors?.call(w),
-                    chosen: widget.isChosen?.call(w) ?? false,
-                    onTap: () => widget.onTap(w),
-                  ),
+                  WayCard(w, scale, chosen: widget.isChosen?.call(w) ?? false, onTap: () => widget.onTap(w)),
                 ],
               ],
             ),

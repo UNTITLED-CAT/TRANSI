@@ -28,6 +28,7 @@ class MapShow {
     this.board,
     this.alight,
     this.journey,
+    this.book,
     this.live,
     this.far,
     this.farRun,
@@ -41,6 +42,9 @@ class MapShow {
   final Run? run;
   final int? board, alight;
   final Journey? journey;
+
+  /// Has the trips of the [journey] when the timetable of the phone does not.
+  final TripBook? book;
 
   /// The delays to draw the own runs with. Without it those of the region count.
   final LiveState? live;
@@ -57,7 +61,9 @@ class MapShow {
 
   /// What the camera goes to. As long as it stays the same, the map stays where it is.
   Object? get target {
-    if (journey case final j?) return j.rides.map((r) => '${r.run}:${r.board}:${r.alight}').join(',');
+    if (journey case final j?) {
+      return j.rides.map((r) => '${r.tripId}:${r.from.departure}:${r.to.arrival}').join(',');
+    }
     if (far case final f?) return f.id;
     return run != null ? (run, alight) : station;
   }
@@ -66,7 +72,22 @@ class MapShow {
   bool get alone => (journey != null || run != null || far != null) && !around;
 
   /// The runs that matter.
-  Set<Run> get runs => {?run, ?farRun, ...?journey?.rides.map((r) => r.run)};
+  Set<Run> get runs => {?run, ?farRun, ...?journey?.rides.map((r) => book == null ? r.run : _ofBook - r.run)};
+
+  /// Runs of a book have other numbers on the map than those of the timetable and of the internet.
+  static const _ofBook = -1 << 40;
+
+  /// The trip of the book that has the number [run] on the map.
+  BookTrip? trip(Run run) => book == null || run > _ofBook ? null : book!.trips[(_ofBook - run) >> 6];
+
+  /// The vehicles of the book, moving with the delays that are known.
+  List<(BookTrip, RunMotion)> motions() => [
+    if (book case final b?)
+      for (final r in journey?.rides ?? const <Ride>[])
+        (b.trips[r.run >> 6], RunMotion.of(b.table, r.run, b.wayOf(r.run), live: live?[r.run], as: _ofBook - r.run)),
+  ];
+
+  Pattern _pattern(AppModel m, Run run) => (book?.table ?? m.table).patternOf(run);
 
   /// The ways of the traveller, one for every ride.
   List<(Line, List<Point>)> ways(AppModel m) => [
@@ -78,8 +99,8 @@ class MapShow {
     if (far case final f?) (f.line, f.way),
     for (final r in journey?.rides ?? const <Ride>[])
       () {
-        final p = m.table.patternOf(r.run);
-        return (p.line, m.shapes.along(m.table, p, r.board, r.alight));
+        final p = _pattern(m, r.run);
+        return (p.line, book?.along(r.run, r.board, r.alight) ?? m.shapes.along(m.table, p, r.board, r.alight));
       }(),
   ];
 
@@ -228,6 +249,8 @@ class _TransitMapState extends State<TransitMap> {
           exactNow(),
           far: beyond?.runs ?? const [],
           farTime: beyond?.time ?? 0,
+          booked: widget.show.motions(),
+          bookedTime: live?.time ?? 0,
         );
         _loadedFar = beyond?.version;
         _loaded = b;
@@ -295,8 +318,8 @@ class _TransitMapState extends State<TransitMap> {
     }
 
     PlaceRef call(Pattern p, int i) {
-      final s = p.stops[i];
-      return PlaceRef(m.table.stopNames[s], m.table.lat[s], m.table.lon[s]);
+      final s = p.stops[i], table = show.book?.table ?? m.table;
+      return PlaceRef(table.stopNames[s], table.lat[s], table.lon[s]);
     }
 
     if (show.station case final p?) add(p, strong: true, color: Hue.accent);
@@ -305,13 +328,13 @@ class _TransitMapState extends State<TransitMap> {
       for (final r in show.journey?.rides ?? const <Ride>[]) (r.run, r.board, r.alight),
     ];
     for (final (run, a, b) in rides) {
-      final p = m.table.patternOf(run);
+      final p = show._pattern(m, run);
       for (final i in [a, b]) {
         add(call(p, i), strong: true, color: Hue.text);
       }
     }
     for (final (run, a, b) in rides) {
-      final p = m.table.patternOf(run), color = colorOf(m.shapes, p.line);
+      final p = show._pattern(m, run), color = colorOf(m.shapes, p.line);
       if (camera.zoom < 11.5) continue;
       for (var i = a + 1; i < b; i++) {
         add(call(p, i), color: color);

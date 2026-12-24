@@ -10,7 +10,8 @@ import numpy as np
 import pyarrow.parquet as pq
 import shapely
 from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import dijkstra
+from scipy.sparse.csgraph import connected_components, dijkstra
+from scipy.spatial import KDTree
 
 import region
 
@@ -20,6 +21,8 @@ STREETS = {**dict.fromkeys(MAIN, 1), "living_street": 1.3, "service": 1.5, "unkn
 GONE = {"is_abandoned", "is_disused", "is_under_construction"}
 OFF = 10  # cost in metres of every metre between a stop and the track
 ELSEWHERE = 500  # cost in metres of leaving a stop on another track than the one of the arrival
+AWAY = 450  # a stop may have been put so far from its track, for instance at the station below the bridge of a tram
+GATE = 60  # tracks can be missing where they pass through a house or a city gate
 
 
 def flat(points):
@@ -108,6 +111,7 @@ class Ways:
                 if b != a ^ 1 and turn <= self.bend:
                     rows.append(a), cols.append(b), costs.append(self.cost[b] + self.spare * (turn / 90) ** 2)
         self.net = csr_matrix((costs, (rows, cols)), shape=(len(self.cost),) * 2)
+        self.part_of = connected_components(self.net, connection="weak")[1]
 
     def off(self, spots):
         p = shapely.points(spots) if isinstance(spots, np.ndarray) else spots
@@ -135,6 +139,20 @@ class Ways:
             if end not in reached or self.joins[end] > 2:
                 reached |= {self.tail[2 * e], self.head[2 * e]}
                 out += [(a, t, price * off[i]) for a, t in ((2 * e, s), (2 * e + 1, 1 - s)) if self.open[a]]
+        return out
+
+    def away(self, spot, others):
+        """The same for a stop that is far from its track: only places that are joined with one of [others]."""
+        p = shapely.Point(*spot)
+        near = self.tree.query(p, predicate="dwithin", distance=AWAY)
+        near = near[np.isin(self.part_of[2 * near], self.part_of[[a for a, _, _ in others]])]
+        off = shapely.distance(self.shapes[near], p)
+        out = []
+        for i in np.argsort(off, kind="stable")[:12]:
+            e = near[i]
+            s = shapely.line_locate_point(self.shapes[e], p, normalized=True)
+            # Both ways past the stop have to end at one spot, so only the nearest places will do.
+            out += [(a, t, OFF * (off[i] - off.min())) for a, t in ((2 * e, s), (2 * e + 1, 1 - s)) if self.open[a]]
         return out
 
     def lean(self, guide):
@@ -168,16 +186,44 @@ class Ways:
         return np.array([ends[0], *line[(at > lo) & (at < hi)], ends[1]])
 
 
-def rails(file, trams):
-    """The tracks of trains, on request with those of trams. S-Bahn lines of Karlsruhe use both."""
+def gates(lines):
+    """Straight pieces for tracks that end and go on in the same direction a little farther."""
+    ends = np.array([line[k] for line in lines for k in (0, -1)])
+    inner = np.array([line[k] for line in lines for k in (1, -2)])
+    _, node, uses = np.unique(np.round(np.concatenate(lines) / .02).astype(np.int64), axis=0,
+                              return_inverse=True, return_counts=True)
+    last = np.cumsum([len(line) for line in lines]) - 1
+    first = np.append(0, last[:-1] + 1)
+    loose = np.flatnonzero(uses[node.ravel()[np.column_stack((first, last)).ravel()]] == 1)
+    ahead = ends[loose] - inner[loose]
+    ahead /= np.maximum(np.hypot(*ahead.T), 1e-9)[:, None]
+    best = {}
+    for i, j in KDTree(ends[loose]).query_pairs(GATE):
+        gap = ends[loose[j]] - ends[loose[i]]
+        far = math.hypot(*gap)
+        if far > .05 and min(ahead[i] @ gap, -(ahead[j] @ gap)) > .85 * far and loose[i] // 2 != loose[j] // 2:
+            for a, b in ((i, j), (j, i)):
+                best[a] = min(best.get(a, (math.inf, 0)), (far, b))
+    return [np.array([ends[loose[a]], ends[loose[b]]]) for a, (_, b) in best.items() if a < b and best[b][1] == a]
+
+
+TRAINS = "standard_gauge", "narrow_gauge"
+STREET = "light_rail", "tram"
+
+
+def rails(file, local=()):
+    """The tracks of trains, with those of the [local] kinds. S-Bahn lines of Karlsruhe use both."""
     t = pq.read_table(file, columns=["geometry", "class", "rail_flags"], filters=[("subtype", "=", "rail")])
     lines, factor = [], []
-    kinds = ("standard_gauge", "light_rail", "tram") if trams else ("standard_gauge",)
     flags = [{v for f in row or () for v in f["values"]} for row in t["rail_flags"].to_pylist()]
     for wkb, kind, flag in zip(t["geometry"].to_pylist(), t["class"].to_pylist(), flags):
-        if kind in kinds and not flag & GONE:
+        if kind in TRAINS + local and not flag & GONE:
             lines.append(flat(shapely.get_coordinates(shapely.from_wkb(wkb))[:, ::-1]))
             factor.append(1 if "is_passenger" in flag else 1.6 if "is_freight" in flag else 1.15)
+    if local and lines:
+        more = gates(lines)
+        lines += more
+        factor += [2] * len(more)
     both = np.ones(len(lines), bool)
     ways = Ways(lines, np.array(factor), both, both, bend=60, reach=40, spare=30)
     ways.keep_right()
@@ -276,12 +322,16 @@ def match(ways, stops, lines, guides):
     # No track joins the places beside the stops: perhaps one does that passes a little farther away.
     for (a, b), trips in lost.items():
         here, there = (ways.beside(spots[s], wide=True) for s in (a, b))
-        if here and there:
-            snap = np.add.outer(*([p[2] for p in places] for places in (here, there)))
-            table = snap + costs(*ways.lean(guides.get((a, b))), here, there, most(a, b))
-            i, j = np.unravel_index(np.argmin(table), table.shape)
-            if np.isfinite(table[i, j]):
-                votes[a, b][here[i][:2], there[j][:2]] += trips
+        # Or one of the stops lies far from it. The one that is nearer to a track tells which track it is.
+        first = ways.off(spots[a]) < ways.off(spots[b])
+        for one, other in ((here, there), (here, ways.away(spots[b], here)) if first else (ways.away(spots[a], there), there)):
+            if one and other:
+                snap = np.add.outer(*([p[2] for p in places] for places in (one, other)))
+                table = snap + costs(*ways.lean(guides.get((a, b))), one, other, most(a, b))
+                i, j = np.unravel_index(np.argmin(table), table.shape)
+                if np.isfinite(table[i, j]):
+                    votes[a, b][one[i][:2], other[j][:2]] += trips
+                    break
     return {p: (v.total(), draw(ways, guides.get(p), *max(v, key=v.get), most(*p))) for p, v in votes.items()}
 
 

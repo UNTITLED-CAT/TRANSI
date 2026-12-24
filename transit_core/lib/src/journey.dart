@@ -55,6 +55,7 @@ class Ride extends Leg {
     this.calls, {
     int? departure,
     int? arrival,
+    this.own,
   }) : departure = departure ?? calls[board].departure,
        arrival = arrival ?? calls[alight].arrival;
 
@@ -78,6 +79,7 @@ class Ride extends Leg {
       calls,
       departure: departure,
       arrival: arrival,
+      own: p.line,
     );
   }
 
@@ -97,6 +99,10 @@ class Ride extends Leg {
   final Run run;
   final String tripId, date, line, headsign;
   final Mode mode;
+
+  /// The line itself, with its operator and colour. Null for a ride that was read from a file and does
+  /// not belong to a timetable yet.
+  final Line? own;
 
   /// Positions in [calls].
   final int board, alight;
@@ -120,6 +126,7 @@ class Ride extends Leg {
     calls,
     departure: departure,
     arrival: other.arrival,
+    own: own,
   );
 
   Call get from => calls[board];
@@ -144,9 +151,9 @@ class Ride extends Leg {
     bool same(Run run) {
       final p = table.patternOf(run);
       if (p.line.name != line) return false;
-      final (_, dep) = plannedCalls(table, run);
+      final times = plannedCalls(table, run);
       for (final c in [from, to]) {
-        final i = _find(table, p, dep, c);
+        final i = _find(table, p, times, c);
         if (i < 0) return false;
       }
       return true;
@@ -154,8 +161,8 @@ class Ride extends Leg {
 
     Ride at(Run run) {
       final p = table.patternOf(run);
-      final (_, dep) = plannedCalls(table, run);
-      return Ride.of(table, run, _find(table, p, dep, from), _find(table, p, dep, to));
+      final times = plannedCalls(table, run);
+      return Ride.of(table, run, _find(table, p, times, from), _find(table, p, times, to));
     }
 
     final byId = table.tripByIds[tripId];
@@ -169,10 +176,15 @@ class Ride extends Leg {
     return null;
   }
 
-  static int _find(Timetable table, Pattern p, List<int> dep, Call c) {
+  /// By either time: how long a train stands is not known everywhere.
+  static int _find(Timetable table, Pattern p, (List<int>, List<int>) times, Call c) {
+    final (arr, dep) = times;
     for (var i = 0; i < p.length; i++) {
       final s = p.stops[i];
-      if ((dep[i] - c.departure).abs() <= 60 && distance(table.lat[s], table.lon[s], c.lat, c.lon) < 250) return i;
+      if (((dep[i] - c.departure).abs() <= 60 || (arr[i] - c.arrival).abs() <= 60) &&
+          distance(table.lat[s], table.lon[s], c.lat, c.lon) < 250) {
+        return i;
+      }
     }
     return -1;
   }

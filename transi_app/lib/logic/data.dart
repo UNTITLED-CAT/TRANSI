@@ -197,7 +197,7 @@ class Filters {
 
 /// A journey that is being followed, as it is kept on the phone.
 class Followed {
-  Followed(this.journey, this.from, this.to, this.filters, {this.aboard, this.missed});
+  Followed(this.journey, this.from, this.to, this.filters, {this.aboard, this.missed, this.isFar = false});
 
   factory Followed.fromJson(Map<String, dynamic> j) => Followed(
     Journey.fromJson(j['journey'] as Map<String, dynamic>),
@@ -206,6 +206,7 @@ class Followed {
     Filters.fromJson(j['filters'] as Map<String, dynamic>),
     aboard: j['aboard'] as int?,
     missed: j['missed'] as int?,
+    isFar: j['far'] == true,
   );
 
   final Journey journey;
@@ -215,6 +216,9 @@ class Followed {
   /// What the traveller said: the ride they are on, or the one they missed.
   final int? aboard, missed;
 
+  /// Its trips are not in the timetable of the phone but in a [TripBook] of its own.
+  final bool isFar;
+
   Map<String, Object> toJson() => {
     'journey': journey.toJson(),
     'from': from.toJson(),
@@ -222,12 +226,14 @@ class Followed {
     'filters': filters.toJson(),
     'aboard': ?aboard,
     'missed': ?missed,
+    if (isFar) 'far': true,
   };
 
-  Followed say({int? aboard, int? missed}) => Followed(journey, from, to, filters, aboard: aboard, missed: missed);
+  Followed say({int? aboard, int? missed}) =>
+      Followed(journey, from, to, filters, aboard: aboard, missed: missed, isFar: isFar);
 
   /// The same trip with another way to go on.
-  Followed change(Journey way) => Followed(way, from, to, filters, aboard: aboard);
+  Followed change(Journey way) => Followed(way, from, to, filters, aboard: aboard, isFar: isFar);
 }
 
 /// What can be taken off the map.

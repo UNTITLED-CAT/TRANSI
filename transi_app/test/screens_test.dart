@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:latlong2/latlong.dart' show Distance, LatLng;
 import 'package:material_ui/material_ui.dart';
+import 'package:transi/logic/clock.dart' as clock;
 import 'package:transi/logic/data.dart';
 import 'package:transi/ui/map_layers.dart';
 import 'package:transi/ui/panels/home_panel.dart';
@@ -93,6 +95,79 @@ void main() {
     await s.tap(find.descendant(of: find.byType(StopsLayer), matching: find.text('Ebertstraße')));
     await s.tap(find.byTooltip('Убрать из моих станций'));
     expect(s.model.store.stations, isEmpty);
+    await s.close();
+  });
+
+  testWidgets('the two ways back: the arrow goes to what was chosen before, the phone lets go of all', (tester) async {
+    final s = await Phone.open(tester, evening, prepare: (s) => s.camera = (49.0, 8.42, 13));
+    LatLng middle() => map(tester).camera.center;
+    void look(double lat, double lon) => map(tester).move(LatLng(lat, lon), map(tester).camera.zoom);
+    Finder station(String name) => find.descendant(of: find.byType(StationPanel), matching: find.text(name));
+    Future<void> touch(PlaceRef p) async {
+      look(p.lat, p.lon);
+      await s.settle();
+      tester.widget<TransitMap>(find.byType(TransitMap)).onStop!(p);
+      await s.settle();
+    }
+
+    final start = middle();
+    await s.tap('Найти станцию');
+    await tester.enterText(find.byType(TextField), 'мюльбур тор');
+    await s.settle();
+    await s.tap(find.textContaining('Mühlburger Tor'));
+    final first = middle();
+    // Two more from the map, which was moved to find them.
+    await touch(ebert);
+    await touch(const PlaceRef('Karlsruhe Marktplatz', 49.0094, 8.4040));
+    expect(station('Marktplatz'), findsOneWidget);
+    final arrow = find.byTooltip('Назад');
+    await s.tap(arrow);
+    expect(station('Ebertstraße'), findsOneWidget);
+    expect(middle().longitude, closeTo(ebert.lon, .001));
+    await s.tap(arrow);
+    expect(station('Mühlburger Tor'), findsOneWidget);
+    expect(const Distance()(middle(), first), lessThan(60));
+
+    // Forward again, the map is moved, then the button of the phone.
+    await touch(ebert);
+    look(49.02, 8.37);
+    await s.settle();
+    final here = middle();
+    await s.swipeBack();
+    expect(find.byType(StationPanel), findsNothing);
+    expect(find.text('Найти станцию'), findsOneWidget);
+    expect(middle(), here);
+    expect(here, isNot(start));
+    await s.close();
+  });
+
+  testWidgets('it takes two to leave the app', (tester) async {
+    final s = await Phone.open(tester, evening);
+    final left = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemNavigator.pop') left.add(call.method);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    var at = evening.toDouble();
+    clock.exactNow = () => at;
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Нажмите «Назад» ещё раз, чтобы выйти'), findsOneWidget);
+    await s.shot('16-leave');
+    at += 5;
+    await tester.binding.handlePopRoute();
+    expect(left, isEmpty);
+    at += 1;
+    await tester.binding.handlePopRoute();
+    expect(left, hasLength(1));
+    // From another section it leads to the map first.
+    await s.section('Поездки');
+    at += 1;
+    await tester.binding.handlePopRoute();
+    await s.settle();
+    expect(find.text('Найти станцию'), findsOneWidget);
+    expect(left, hasLength(1));
     await s.close();
   });
 

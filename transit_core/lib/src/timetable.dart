@@ -75,6 +75,20 @@ class Pattern {
 /// One trip on one day, packed into a number: trip * 64 + day.
 typedef Run = int;
 
+/// A stop for [Timetable.of]. Stops with one [station] number belong together.
+typedef TableStop = ({String id, String name, int station, double lat, double lon});
+
+/// A trip for [Timetable.of], with its times in seconds since 1970.
+typedef TableTrip = ({
+  String id,
+  Line line,
+  String headsign,
+  int day,
+  List<int> stops,
+  List<int> arrivals,
+  List<int> departures,
+});
+
 /// The offline timetable of one region, read from a pack made by server/build_pack.py.
 class Timetable {
   Timetable._(
@@ -95,8 +109,9 @@ class Timetable {
     this._tripStart,
     this._tripProfile,
     this._tripMask,
-    this.tripIds,
-  );
+    this.tripIds, [
+    this._walks = const {},
+  ]);
 
   /// Reads an unpacked (gunzipped) pack.
   factory Timetable.read(Uint8List bytes) {
@@ -153,6 +168,58 @@ class Timetable {
       tf,
       tm,
       tripIds,
+    );
+  }
+
+  /// Makes a small timetable of single trips, each on one day. They keep their order: run number
+  /// [i] << 6 | day is trip [i]. [walks] are seconds on foot between stops where they are known.
+  factory Timetable.of({
+    required DateTime firstDay,
+    required int days,
+    required String source,
+    required List<TableStop> stops,
+    required List<TableTrip> trips,
+    Map<(int, int), int> walks = const {},
+  }) {
+    int start(TableTrip t) => serviceDayStart(firstDay.add(Duration(days: t.day)));
+    final n = trips.length;
+    return Timetable._(
+      firstDay,
+      days,
+      source,
+      '',
+      [for (final s in stops) s.name],
+      [for (final s in stops) s.id],
+      Int32List.fromList([for (final s in stops) s.station]),
+      Float64List.fromList([for (final s in stops) s.lat]),
+      Float64List.fromList([for (final s in stops) s.lon]),
+      [for (final t in trips) t.line],
+      [
+        for (final t in trips)
+          Pattern(
+            t.line,
+            t.headsign,
+            Int32List.fromList(t.stops),
+            Uint8List(t.stops.length),
+            Int32List.fromList([for (var i = 0; i < t.stops.length; i++) i]),
+          ),
+      ],
+      [
+        for (final t in trips)
+          Int32List.fromList([
+            for (var i = 1; i < t.stops.length; i++) ...[
+              t.arrivals[i] - t.departures[i - 1],
+              t.departures[i] - t.arrivals[i],
+            ],
+          ]),
+      ],
+      [for (var d = 0; d < days; d++) 1 << d],
+      Int32List.fromList([for (var i = 0; i < n; i++) i]),
+      Int32List.fromList([for (final t in trips) t.departures.first - start(t)]),
+      Int32List.fromList([for (var i = 0; i < n; i++) i]),
+      Int32List.fromList([for (final t in trips) t.day]),
+      [for (final t in trips) t.id],
+      walks,
     );
   }
 
@@ -259,6 +326,9 @@ class Timetable {
   final Int32List _tripPattern, _tripStart, _tripProfile, _tripMask;
   final List<String> tripIds;
 
+  /// Seconds on foot from stop to stop where the source tells them. Else they are guessed.
+  final Map<(int, int), int> _walks;
+
   late final List<int> _dayStart = [for (var i = 0; i < days; i++) serviceDayStart(firstDay.add(Duration(days: i)))];
 
   /// Trips of pattern p are firstTrip[p] up to firstTrip[p + 1].
@@ -335,7 +405,7 @@ class Timetable {
     for (var s = 0; s < stopCount; s++) {
       (grid[key(s)] ??= []).add(s);
     }
-    return List.generate(stopCount, (s) {
+    final paths = List.generate(stopCount, (s) {
       final (y, x) = key(s);
       final out = <(int, int)>[];
       for (var dy = -1; dy <= 1; dy++) {
@@ -343,12 +413,15 @@ class Timetable {
           for (final o in grid[(y + dy, x + dx)] ?? const <int>[]) {
             if (o == s) continue;
             final d = distance(lat[s], lon[s], lat[o], lon[o]);
+            if (_walks.containsKey((s, o))) continue;
             if (d <= _walkRadius || stopParent[o] == stopParent[s]) out.add((o, _changeTime(s, o, d)));
           }
         }
       }
       return out;
     });
+    _walks.forEach((pair, seconds) => paths[pair.$1].add((pair.$2, seconds)));
+    return paths;
   }
 
   bool _isRail(int stop) => _railStops[stop] == 1;

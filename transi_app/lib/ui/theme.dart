@@ -76,6 +76,12 @@ Color lineColor(Shapes shapes, String line, Mode mode, [String? operator]) {
 Color colorOf(Shapes shapes, Line line) =>
     line is OnlineLine ? farColor(line.colour, line.mode) : lineColor(shapes, line.name, line.mode, line.operator);
 
+/// The colour of the line of a ride.
+Color rideColor(Shapes shapes, Ride ride) => switch (ride.own) {
+  final line? => colorOf(shapes, line),
+  null => lineColor(shapes, ride.line, ride.mode),
+};
+
 /// The colour of a line in another city, where the same numbers mean other lines.
 Color farColor(int? own, Mode mode) {
   // White and black say that nobody chose one.

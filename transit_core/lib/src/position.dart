@@ -98,7 +98,10 @@ class RouteWay {
 /// timetable in whole minutes often lets a vehicle leave one stop and reach the next at the same
 /// moment, and here such stretches share the minute by their length.
 class RunMotion {
-  RunMotion(Timetable table, this.run, this.way, {this.live}) {
+  RunMotion(Timetable table, Run run, RouteWay way, {RunLive? live}) : this.of(table, run, way, live: live, as: run);
+
+  /// The same under the number [as], where the numbers of two timetables come together.
+  RunMotion.of(Timetable table, Run run, this.way, {required Run as, this.live}) : run = as {
     final p = table.patternOf(run), n = p.length, base = table.startOf(run);
     final arr = Int32List(n), dep = Int32List(n);
     table.plannedTimes(run, arr, dep, 0, base);

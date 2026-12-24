@@ -23,7 +23,7 @@ class MapPanel extends StatelessWidget {
   Future<void> _find(BuildContext context) async {
     final shell = Shell.of(context);
     final p = await open<PlaceRef>(context, const PickerPage(hint: 'Название станции', here: false));
-    if (p != null) shell.push(StationView(p));
+    if (p != null) shell.pick(StationView(p));
   }
 
   @override
@@ -33,7 +33,7 @@ class MapPanel extends StatelessWidget {
       context,
       map: f?.journey == null
           ? const MapShow()
-          : MapShow(journey: f!.journey, live: f.live(m.region, now()), followed: true, around: true),
+          : MapShow(journey: f!.journey, book: f.book, live: f.live(m.region, now()), followed: true, around: true),
     );
     final stations = [...m.store.stations];
     if (m.here case final here?) stations.sort((a, b) => here.walkTo(a) - here.walkTo(b));
@@ -86,7 +86,7 @@ class MapPanel extends StatelessWidget {
                   shape: const StadiumBorder(side: BorderSide(color: Color(0xFFC9D5D7))),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    onTap: () => shell.push(StationView(p)),
+                    onTap: () => shell.pick(StationView(p)),
                     child: Container(
                       constraints: const BoxConstraints(minHeight: _chip),
                       padding: const EdgeInsets.fromLTRB(11, 0, 15, 0),

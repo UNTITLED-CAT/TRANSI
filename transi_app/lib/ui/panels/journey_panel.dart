@@ -17,13 +17,23 @@ import 'run_panel.dart';
 /// One journey as a ribbon, to look at or under way. The same panel says what to do when a
 /// change fails.
 class JourneyPanel extends StatefulWidget {
-  const JourneyPanel(Journey this.journey, PlaceRef this.from, PlaceRef this.to, {this.fromChain = false, super.key});
+  const JourneyPanel(
+    Journey this.journey,
+    PlaceRef this.from,
+    PlaceRef this.to, {
+    this.book,
+    this.fromChain = false,
+    super.key,
+  });
 
   /// The journey under way, whatever its plan is at the moment.
-  const JourneyPanel.followed({super.key}) : journey = null, from = null, to = null, fromChain = false;
+  const JourneyPanel.followed({super.key}) : journey = null, from = null, to = null, book = null, fromChain = false;
 
   final Journey? journey;
   final PlaceRef? from, to;
+
+  /// Has the trips when the timetable of the phone does not.
+  final TripBook? book;
   final bool fromChain;
 
   @override
@@ -57,28 +67,27 @@ class _JourneyPanelState extends State<JourneyPanel> {
   }
 
   Future<void> _refresh() async {
-    final f = _look ?? await ModelScope.read(context).look(widget.journey!, widget.from!, widget.to!);
-    if (_look != null) await f.refresh(now());
+    final f =
+        _look ?? await ModelScope.read(context).look(widget.journey!, widget.from!, widget.to!, book: widget.book);
+    if (_look != null) await f.refresh(now(), ahead: false);
     if (mounted) setState(() => _look = f);
   }
 
-  static String _key(Journey j) => j.rides.map((r) => '${r.run}:${r.alight}').join(',');
+  static String _key(Journey j) => j.rides.map((r) => '${r.tripId}:${r.to.arrival}').join(',');
 
   @override
   Widget build(BuildContext context) {
     final m = ModelScope.of(context), shell = Shell.of(context), own = m.follower?.journey;
     final looked = widget.journey, following = looked == null;
     if (following && own == null) return const SizedBox.shrink();
-    final f = following
-        ? m.follower!
-        : _look ?? Follower(m.table, m.index, m.online, Followed(looked, widget.from!, widget.to!, m.filters));
+    final f = following ? m.follower! : _look ?? m.looked(looked, widget.from!, widget.to!, book: widget.book);
     final t = now(), s = f.check(t, region: m.region)!, gone = s.journey.arrival < t;
     final said = (_key(s.journey), s.broken);
     if (following && _said != null && _said != said) shell.toTop(context);
     _said = said;
     shell.present(
       context,
-      map: MapShow(journey: f.journey, live: f.live(m.region, t), followed: following),
+      map: MapShow(journey: f.journey, book: f.book, live: f.live(m.region, t), followed: following),
       footer: following
           ? null
           : own != null && _key(own) == _key(looked)
@@ -88,7 +97,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
                   ? null
                   : () async {
                       setState(() => _starting = true);
-                      await shell.follow(s.journey, widget.from!, widget.to!);
+                      await shell.follow(s.journey, widget.from!, widget.to!, book: f.book);
                       if (mounted) setState(() => _starting = false);
                     },
               icon: const Icon(Icons.notifications_active_outlined),
@@ -159,17 +168,14 @@ class _JourneyPanelState extends State<JourneyPanel> {
   Future<void> _take(Journey way, bool following) async {
     final shell = Shell.of(context);
     if (following) return ModelScope.read(context).switchTo(way);
-    shell.replace(JourneyView(way, widget.from!, widget.to!));
+    shell.replace(JourneyView(way, widget.from!, widget.to!, book: widget.book));
   }
 
   // When the plan holds -------------------------------------------------------------------
 
   List<Widget> _ribbon(Follower f, TrackStatus s) {
     final legs = s.journey.legs, out = <Widget>[], m = ModelScope.of(context);
-    Color color(int i) {
-      final r = s.rides[i].ride;
-      return lineColor(m.shapes, r.line, r.mode, m.operatorOf(r));
-    }
+    Color color(int i) => rideColor(m.shapes, s.rides[i].ride);
 
     const foot = Colors.transparent;
     final first = legs.first, last = legs.last;
@@ -186,7 +192,11 @@ class _JourneyPanelState extends State<JourneyPanel> {
     for (final (i, r) in s.rides.indexed) {
       final ride = r.ride, online = f.trips[ride.run], c = color(i);
       final change = s.changes.where((c) => c.index == i).firstOrNull;
-      void toRun() => Shell.of(context).push(RunView(ride.run, board: ride.board, alight: ride.alight, online: online));
+      void toRun() => Shell.of(context).push(
+        f.book == null
+            ? RunView(ride.run, board: ride.board, alight: ride.alight, online: online)
+            : FarRunView(ride.tripId, ride.own!),
+      );
       if (i < s.current) {
         // What is behind takes one line.
         out.add(

@@ -2,6 +2,7 @@
 library;
 
 export 'src/board.dart';
+export 'src/book.dart';
 export 'src/chain.dart';
 export 'src/germany.dart';
 export 'src/gtfs_rt.dart';

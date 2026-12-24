@@ -169,6 +169,8 @@ class VehicleScene extends ChangeNotifier {
     double now, {
     List<FarRun> far = const [],
     int farTime = 0,
+    List<(BookTrip, RunMotion)> booked = const [],
+    int bookedTime = 0,
   }) {
     final gone = _marks.keys.toSet(), renewed = !identical(shapes, _shapes);
     _shapes = shapes;
@@ -188,6 +190,15 @@ class VehicleScene extends ChangeNotifier {
       final mark = _marks[run] ??= VehicleMark(online.line, motion, farTime);
       if (!identical(mark._motion, motion)) mark._go(motion, farTime, now);
       mark._isOld = now - farTime > LiveState.maxAge;
+    }
+    for (final (trip, motion) in booked) {
+      gone.remove(motion.run);
+      final mark = _marks[motion.run];
+      if (mark == null) {
+        _marks[motion.run] = VehicleMark(trip.line, motion, bookedTime);
+      } else if (!identical(mark._motion.live, motion.live)) {
+        mark._go(motion, bookedTime, now);
+      }
     }
     gone.forEach(_marks.remove);
   }

@@ -126,6 +126,13 @@ class Tracker {
   /// Finds the stops where the traveller makes a pause. Null: all that are near.
   final Endpoint Function(Stay)? placeOf;
 
+  /// Goes on where [old] was, which followed the same trips in a smaller timetable.
+  void takeOver(Tracker old) {
+    for (final MapEntry(key: run, value: l) in old._known.entries) {
+      if (l.arrival.length == table.patternOf(run).length) _known[run] = l;
+    }
+  }
+
   Network? _net;
 
   /// Last known delays. The source drops a trip once it ends, and data can stop coming; the

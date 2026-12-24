@@ -127,7 +127,7 @@ class CellStore {
   /// The cells that a followed journey needs beside the region. They are on the phone since it was
   /// found, so this needs no internet.
   Future<List<CellBytes>> following(Followed? f, RegionInfo info, Timetable region) async {
-    if (f == null || f.journey.rebind(region) != null) return const [];
+    if (f == null || f.isFar || f.journey.rebind(region) != null) return const [];
     return (await Future.wait({...AppModel.cellsOf(info, f.journey)}.map(load))).nonNulls.toList();
   }
 

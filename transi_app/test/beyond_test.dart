@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:transi/logic/data.dart';
 import 'package:transi/logic/settings.dart';
 import 'package:transi/ui/data_page.dart';
-import 'package:transi/ui/panels/far_panel.dart';
+import 'package:transi/ui/panels/journey_panel.dart';
 import 'package:transi/ui/panels/home_panel.dart';
 import 'package:transi/ui/panels/station_panel.dart';
 import 'package:transi/ui/parts.dart';
@@ -59,8 +59,11 @@ void main() {
     // The usual filter counts there too.
     expect(asked.last, allOf(contains('transitModes='), isNot(contains('HIGHSPEED'))));
     await s.tap(changing);
-    expect(find.descendant(of: find.byType(FarPanel), matching: find.textContaining('путь')), findsAtLeastNWidgets(3));
-    expect(find.textContaining('на пересадку'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(JourneyPanel), matching: find.textContaining('путь')),
+      findsAtLeastNWidgets(3),
+    );
+    expect(find.textContaining('Запас'), findsOneWidget);
     await s.shot('52-far-way');
     await s.swipeBack();
     // What the phone knows itself can be followed.

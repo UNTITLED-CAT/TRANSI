@@ -14,6 +14,7 @@ import 'chain.dart';
 import 'clock.dart';
 import 'data.dart';
 import 'engine.dart';
+import 'book_file.dart';
 import 'follower.dart';
 import 'online.dart';
 import 'packs.dart';
@@ -50,7 +51,7 @@ class AppModel extends ChangeNotifier {
       if (!_gone) notifyListeners();
     };
     service.onUpdate = _fromService;
-    if (store.followed != null) _follow(store.followed!);
+    if (store.followed case final f?) _follow(f, f.isFar ? _bookFile.read() : null);
   }
 
   RegionData data;
@@ -98,6 +99,7 @@ class AppModel extends ChangeNotifier {
   PlaceRef? here;
 
   Follower? follower;
+  late final _bookFile = BookFile.of(store);
   Timer? _regionTimer, _followTimer;
   StreamSubscription<List<ConnectivityResult>>? _network;
 
@@ -321,9 +323,6 @@ class AppModel extends ChangeNotifier {
   static List<List<Journey>> Function(Engine) _next(List<SavedTrip> trips, List<int> from, Filters f) =>
       (e) => e.next(trips, from, f);
 
-  /// Who runs a ride. Null when the phone does not have it.
-  String? operatorOf(Ride r) => r.run < 0 ? null : table.patternOf(r.run).line.operator;
-
   /// Seconds on foot to a place, when it is known where the traveller is and that is near.
   int? walkTo(PlaceRef place) {
     final h = here;
@@ -536,7 +535,7 @@ class AppModel extends ChangeNotifier {
     _stops.clear();
     _named.clear();
     _directions.clear();
-    if (store.followed case final f? when follower?.journey == null) _follow(f);
+    if (store.followed case final f? when !f.isFar && follower?.journey == null) _follow(f);
     if (!_gone) notifyListeners();
   }
 
@@ -797,25 +796,30 @@ class AppModel extends ChangeNotifier {
 
   TrackStatus? get status => follower?.check(now(), region: region);
 
-  Future<void> follow(Journey journey, PlaceRef from, PlaceRef to) async {
-    final f = Followed(journey, from, to, store.filters);
-    _follow(f);
+  /// Follows [journey]. Its trips lie in [book] when the timetable of the phone does not have them.
+  Future<void> follow(Journey journey, PlaceRef from, PlaceRef to, {TripBook? book}) async {
+    final f = Followed(journey, from, to, store.filters, isFar: book != null);
+    if (book != null) _bookFile.write(book, anew: true);
+    _follow(f, book);
     store.followed = f;
     _keep();
     await service.start();
     await _tick();
   }
 
-  void _follow(Followed f) => follower = Follower(table, index, online, f);
+  /// Without its [book] a journey in other places cannot be followed.
+  void _follow(Followed f, [TripBook? book]) => follower = !f.isFar
+      ? Follower(table, index, online, f)
+      : book == null
+      ? null
+      : Follower.far(book, online, f);
 
   /// Goes on with another way.
   Future<void> switchTo(Journey way) async {
     final old = follower!;
     final f = old.followed.change(way);
-    _follow(f);
-    follower!
-      ..trips.addAll(old.trips)
-      ..fetched = old.fetched;
+    _follow(f, old.book);
+    follower!.takeOver(old);
     store.followed = f;
     _keep();
     await service.reload();
@@ -836,6 +840,7 @@ class AppModel extends ChangeNotifier {
     _followTimer = null;
     follower = null;
     store.followed = null;
+    _bookFile.drop();
     _keep();
     await service.stop();
   }
@@ -845,6 +850,14 @@ class AppModel extends ChangeNotifier {
       store.followed = null;
       follower = null;
     } else {
+      final f = follower;
+      // The service has found more ways on.
+      if (f?.book case final had? when m['book'] is int && m['book'] != had.version) {
+        if (_bookFile.read() case final book?) {
+          _follow(f!.followed, book);
+          follower!.takeOver(f);
+        }
+      }
       follower?.unpack(m);
     }
     notifyListeners();
@@ -855,7 +868,10 @@ class AppModel extends ChangeNotifier {
     _followTimer?.cancel();
     final f = follower;
     if (f == null) return;
-    if (!await service.running) await f.refresh(now());
+    if (!await service.running) {
+      await f.refresh(now());
+      if (follower == f && f.book != null) _bookFile.write(f.book!);
+    }
     if (follower != f) return;
     final s = status;
     notifyListeners();
@@ -864,10 +880,16 @@ class AppModel extends ChangeNotifier {
   }
 
   /// Live state of a journey that is only looked at. Costs a few kilobytes per ride.
-  Future<Follower> look(Journey journey, PlaceRef from, PlaceRef to) async {
-    final f = Follower(table, index, online, Followed(journey, from, to, store.filters));
-    await f.refresh(now());
+  Future<Follower> look(Journey journey, PlaceRef from, PlaceRef to, {TripBook? book}) async {
+    final f = looked(journey, from, to, book: book);
+    await f.refresh(now(), ahead: false);
     return f;
+  }
+
+  /// The same without asking anybody.
+  Follower looked(Journey journey, PlaceRef from, PlaceRef to, {TripBook? book}) {
+    final f = Followed(journey, from, to, store.filters, isFar: book != null);
+    return book == null ? Follower(table, index, online, f) : Follower.far(book, online, f);
   }
 
   // Place ---------------------------------------------------------------------------------

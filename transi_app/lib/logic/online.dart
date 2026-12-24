@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:transit_core/transit_core.dart';
 
+import 'clock.dart';
+
 /// Fetches from the internet. Null always means "not now": the app then goes on with what
 /// it has. Tests put their own answers in place of [get].
 class Online {
@@ -24,6 +26,9 @@ class Online {
 
   late final Future<Map<String, dynamic>?> Function(String path) get;
   final bool _isReal;
+
+  /// When the source answered last, whatever it said.
+  int answered = 0;
 
   /// Fetches a long list and lets [parse] make something of it, beside the screen: the vehicles of
   /// a large city are half a megabyte of text.
@@ -58,6 +63,7 @@ class Online {
     try {
       final request = await _client.getUrl(Uri.parse('$_host$path'));
       final response = await request.close().timeout(const Duration(seconds: 15));
+      answered = now();
       if (response.statusCode != 200) {
         await response.drain<void>();
         return null;

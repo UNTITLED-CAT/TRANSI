@@ -147,14 +147,22 @@ def ways(pack, file, grid):
 
     buses = [(trips, line) for mode, trips, line in pack["patterns"] if mode == "bus"]
     rail = [(mode, trips, line) for mode, trips, line in pack["patterns"] if mode != "bus"]
-    city, trains = tracks.rails(file, trams=True), tracks.rails(file, trams=False)
+    city, trains = tracks.rails(file, tracks.STREET), tracks.rails(file)
     # Lines with several stops beside tram tracks may use these, all others must not cut through the city.
     street = city.off(spots) + 10 < trains.off(spots)
+    under = [(trips, line) for mode, trips, line in rail if mode == "subway"]
+    if under:
+        # What is called a subway can come up to the street, as in Frankfurt.
+        search(tracks.rails(file, (*tracks.STREET, "subway")), under, False)
+        rail = [r for r in rail if r[0] != "subway"]
     mixed = [mode == "tram" or street[line].sum() >= min(5, len(line)) for mode, _, line in rail]
     search(city, [r[1:] for r, m in zip(rail, mixed) if m], False)
     search(trains, [r[1:] for r, m in zip(rail, mixed) if not m], False)
     # In a few small towns trains end on tram tracks.
     search(city, [(trips, p) for _, trips, line in rail for p in zip(line, line[1:]) if p not in found], False)
+    # Where a tram has no track at all, a bus runs in its place.
+    buses += [(trips, p) for mode, trips, line in pack["patterns"] if mode in ("tram", "subway")
+              for p in zip(line, line[1:]) if p not in found]
     search(tracks.streets(file), buses, True)
     # Two stops at one spot of the track have no way between them.
     return {pair: line for pair, (_, line) in found.items() if len(line) > 1}

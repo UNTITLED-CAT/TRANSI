@@ -31,20 +31,6 @@ class OnlineStop {
   final double lat, lon;
 }
 
-/// A line that only the online source knows, with its own colour: the same number stands for
-/// another line in every city.
-class OnlineLine extends Line {
-  OnlineLine(String name, this.kind, this.colour, [String operator = '']) : super(name, -1, operator);
-
-  final Mode kind;
-
-  /// 0xRRGGBB as the operator uses it, or null.
-  final int? colour;
-
-  @override
-  Mode get mode => kind;
-}
-
 /// A part of a trip: the stops one after the other that lie in the part of the map that was asked
 /// for, and what is between them.
 class OnlineRun {
@@ -333,4 +319,26 @@ OnlineWhole? readWhole(Map<String, dynamic> answer, String id) {
     live: live,
     cancelled: off,
   );
+}
+
+/// The reverse of [readPolyline].
+String writePolyline(List<Point> way, {int precision = 5}) {
+  final out = StringBuffer(), one = math.pow(10, precision);
+  void number(int n) {
+    var v = n < 0 ? ~(n << 1) : n << 1;
+    while (v >= 32) {
+      out.writeCharCode((v & 31 | 32) + 63);
+      v >>= 5;
+    }
+    out.writeCharCode(v + 63);
+  }
+
+  var y = 0, x = 0;
+  for (final (lat, lon) in way) {
+    final a = (lat * one).round(), b = (lon * one).round();
+    number(a - y);
+    number(b - x);
+    (y, x) = (a, b);
+  }
+  return out.toString();
 }

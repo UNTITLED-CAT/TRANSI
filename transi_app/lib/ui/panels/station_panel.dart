@@ -265,7 +265,7 @@ class _Closed extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               title: Text(shortName(p.name)),
               trailing: Text('идти ${minutes(m.onFoot(place, p) + 59)}'),
-              onTap: () => Shell.of(context).replace(StationView(p)),
+              onTap: () => Shell.of(context).pick(StationView(p)),
             ),
         ],
       ),
