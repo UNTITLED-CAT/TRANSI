@@ -32,7 +32,9 @@ String transfersText(int n) => switch (n) {
 };
 
 /// Without the name of the city, which every stop there carries.
-String shortName(String name) {
+String shortName(String full) {
+  // Some sources name the town twice: "Pforzheim Turnplatz,Pforzheim".
+  final name = full.replaceFirstMapped(RegExp(r'^(\S+) (.+?), ?\1$'), (m) => '${m[1]} ${m[2]}');
   if (_city case (final before, final after)) {
     final s = name.replaceFirst(before, '').replaceFirst(after, '');
     return s.isEmpty ? name : s;

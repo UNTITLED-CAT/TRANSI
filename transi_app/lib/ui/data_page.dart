@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../logic/app_model.dart';
+import '../logic/cells.dart';
 import '../logic/packs.dart';
 import '../logic/squares.dart';
 import '../logic/words.dart';
@@ -114,18 +115,25 @@ class _DataPageState extends State<DataPage> {
             ),
           if (m.squares case final squares?) ...[
             const Divider(height: 32),
-            Text('Карта, которую вы смотрели', style: text.titleMedium),
+            Text('Места, которые вы смотрели', style: text.titleMedium),
             const SizedBox(height: 4),
             Text(
-              'Улицы докачиваются, пока вы листаете карту, и потом видны без интернета. Пока это работает в '
-              'Баден-Вюртемберге. Хранится до ${MapSquares.limit >> 20} МБ, лишним становится то, что давно не открывали.',
+              'Улицы и расписание соседних городов докачиваются, пока вы листаете карту или ищете маршрут, и потом '
+              'работают без интернета. Пока так в Баден-Вюртемберге. Давно не открытые места удаляются, когда карта '
+              'займёт ${MapSquares.limit >> 20} МБ, а расписание ${CellStore.limit >> 20} МБ.',
               style: text.bodySmall,
             ),
             const SizedBox(height: 6),
             Row(
               children: [
-                Expanded(child: Text('На телефоне ${_size(squares.size)}')),
-                TextButton(onPressed: () => setState(squares.clear), child: const Text('Очистить')),
+                Expanded(child: Text('Карта ${_size(squares.size)}, расписание ${_size(m.cells?.size ?? 0)}')),
+                TextButton(
+                  onPressed: () => setState(() {
+                    squares.clear();
+                    m.cells?.clear();
+                  }),
+                  child: const Text('Очистить'),
+                ),
               ],
             ),
           ],
@@ -133,7 +141,8 @@ class _DataPageState extends State<DataPage> {
           Text('Другие регионы', style: text.titleMedium),
           const SizedBox(height: 4),
           Text(
-            'В поиске и на табло без интернета всегда один регион. Для остальных мест остановки ищутся через интернет.',
+            'Их можно загрузить целиком заранее. Открыт всегда один регион, вместе с соседними местами, где они есть. '
+            'Остальные остановки ищутся через интернет.',
             style: text.bodySmall,
           ),
           const SizedBox(height: 6),

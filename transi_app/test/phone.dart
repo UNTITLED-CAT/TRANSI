@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:transi/logic/app_model.dart';
+import 'package:transi/logic/cells.dart';
 import 'package:transi/logic/clock.dart' as clock;
 import 'package:transi/logic/data.dart';
 import 'package:transi/logic/engine.dart';
@@ -43,6 +44,8 @@ class Phone {
   static RegionData _region(String path) =>
       RegionData.parse(File('$path.pack').readAsBytesSync(), File('$path.shapes').readAsBytesSync());
 
+  static Uint8List _asset(String kind) => File('../transit_core/assets/karlsruhe.$kind').readAsBytesSync();
+
   static RegionInfo info = RegionInfo.fromJson(
     jsonDecode(File('../transit_core/assets/karlsruhe.json').readAsStringSync()) as Map<String, dynamic>,
   );
@@ -72,6 +75,7 @@ class Phone {
     Uint8List? Function(String name)? files,
     MapSquares Function(Directory dir, Streets streets)? squares,
     FollowService? service,
+    CellStore Function(Directory dir, String source)? cells,
   }) async {
     clock.now = () => time + tester.binding.clock.now().difference(_start).inSeconds;
     clock.exactNow = () => time + tester.binding.clock.now().difference(_start).inMilliseconds / 1000;
@@ -123,6 +127,8 @@ class Phone {
             info: info,
             packs: packs(Directory('${dir.path}/regions'), fetch: files),
             streets: streets ? Phone.streets : null,
+            cells: cells?.call(Directory('${dir.path}/times'), data.table.source),
+            base: (pack: _asset('pack'), shapes: _asset('shapes')),
             squares: squares?.call(Directory('${dir.path}/map'), Phone.streets),
           )
           ..region = live

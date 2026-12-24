@@ -103,6 +103,9 @@ class VehicleView {
 class VehicleScene extends ChangeNotifier {
   final _marks = <Run, VehicleMark>{};
   final _ways = Expando<RouteWay>();
+
+  /// What the motions were made with. With more places around the ways become better.
+  Shapes? _shapes;
   VehicleView? _view;
   List<VehicleMark> _order = const [];
   double _drawn = 0, _arranged = 0;
@@ -127,11 +130,12 @@ class VehicleScene extends ChangeNotifier {
 
   /// Puts these runs on the map. Those that were there go on from where they are.
   void load(Timetable table, Shapes shapes, Iterable<Run> runs, LiveState Function(Run) live, double now) {
-    final gone = _marks.keys.toSet();
+    final gone = _marks.keys.toSet(), renewed = !identical(shapes, _shapes);
+    _shapes = shapes;
     for (final run in runs) {
       gone.remove(run);
       final state = live(run), l = state[run], old = _marks[run];
-      if (old != null && identical(old._motion.live, l)) continue;
+      if (old != null && !renewed && identical(old._motion.live, l)) continue;
       final p = table.patternOf(run), motion = RunMotion(table, run, _way(table, shapes, p), live: l);
       if (old == null) {
         _marks[run] = VehicleMark(p.line, motion, state.time);

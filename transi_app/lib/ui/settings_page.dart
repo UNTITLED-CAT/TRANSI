@@ -469,8 +469,9 @@ class _LivePage extends StatelessWidget {
         ),
       const SizedBox(height: 14),
       _Switch(
-        'Карта через мобильный интернет',
-        'Новые места докачиваются, пока вы листаете карту, и остаются на телефоне. Экран города занимает до 1 МБ',
+        'Новые места через мобильный интернет',
+        'Карта и расписание соседних мест докачиваются, пока вы листаете карту, и остаются на телефоне. Экран '
+            'города занимает до 1 МБ, расписание города с окрестностями до 0,5 МБ',
         on: live.mapOnMobile && live.onMobile != LiveMode.timetable,
         onChanged: live.onMobile == LiveMode.timetable ? null : (on) => m.setLive(live.copyWith(mapOnMobile: on)),
       ),

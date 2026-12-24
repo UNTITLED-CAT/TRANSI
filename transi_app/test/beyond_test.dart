@@ -85,6 +85,24 @@ void main() {
     await s.close();
   });
 
+  testWidgets('a trip of which the region knows only some trains is looked for online', (tester) async {
+    // Trains from Karlsruhe call at both, and those are not allowed.
+    const basel = PlaceRef('Basel Bad Bf', 47.5674, 7.6070);
+    final s = await Phone.open(
+      tester,
+      localTime(2026, 12, 28, 18),
+      prepare: (s) => s
+        ..filters = const Filters(without: {Mode.regional, Mode.longDistance})
+        ..trips = const [SavedTrip(freiburg, basel)],
+    );
+    expect(s.model.covers(freiburg, basel), isTrue);
+    expect(find.text('через интернет'), findsOneWidget);
+    await s.section('Поездки');
+    expect(find.text(farTrip), findsOneWidget);
+    expect(find.textContaining('рейсов нет'), findsNothing);
+    await s.close();
+  });
+
   testWidgets('without an answer it is said why', (tester) async {
     final s = await Phone.open(tester, localTime(2026, 12, 28, 18), prepare: (s) => s.recent = const [hbf, kiel]);
     await s.section('Маршрут');

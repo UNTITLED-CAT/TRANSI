@@ -4,6 +4,7 @@ import 'package:transi/logic/data.dart';
 import 'package:transi/logic/boards.dart';
 import 'package:transi/logic/settings.dart';
 import 'package:transi/ui/map_boards.dart';
+import 'package:transi/logic/words.dart';
 import 'package:transit_core/transit_core.dart';
 
 import 'phone.dart';
@@ -108,5 +109,11 @@ void main() {
     final before = arrange([const Offset(195, 120)]).single;
     expect(before.side, BoardSide.below);
     expect(arrange([const Offset(195, 300)], had: [before]).single.side, BoardSide.below);
+  });
+
+  test('a town that a name says twice is said once', () {
+    expect(shortName('Pforzheim Zähringer Allee,Pforzheim'), 'Pforzheim Zähringer Allee');
+    expect(shortName('Pforzheim Hbf'), 'Pforzheim Hbf');
+    expect(shortName('Christophallee,Pforzheim'), 'Christophallee,Pforzheim');
   });
 }
