@@ -1,18 +1,13 @@
-package app.transi.awake
+package app.transi.watch
 
-import android.app.AlarmManager
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
 import android.net.wifi.WifiManager
-import android.os.Build
 import android.os.PowerManager
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
-class AwakePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+class WatchPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var context: Context
     private lateinit var channel: MethodChannel
     private var processor: PowerManager.WakeLock? = null
@@ -20,7 +15,7 @@ class AwakePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
-        channel = MethodChannel(binding.binaryMessenger, "app.transi/awake")
+        channel = MethodChannel(binding.binaryMessenger, "app.transi/watch")
         channel.setMethodCallHandler(this)
     }
 
@@ -35,7 +30,19 @@ class AwakePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 hold(call.arguments == true)
                 result.success(null)
             }
-            "wake" -> result.success(wake((call.arguments as Number?)?.toLong()))
+            "wake" -> result.success(Alarm.set(context, (call.arguments as Number?)?.toLong()))
+            "start" -> {
+                Alarm.remember(context, call.arguments as String)
+                result.success(null)
+            }
+            "show" -> {
+                Notifier.show(context, call.arguments as Map<*, *>)
+                result.success(null)
+            }
+            "cancel" -> {
+                Notifier.cancel(context, call.arguments as Int)
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
     }
@@ -54,26 +61,8 @@ class AwakePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 .apply { acquire() }
         }
     }
-
-    private fun wake(time: Long?): Boolean {
-        val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = PendingIntent.getBroadcast(
-            context, 0, Intent(context, WakeReceiver::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        alarms.cancel(intent)
-        if (time == null) return true
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarms.canScheduleExactAlarms()) return false
-        alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, intent)
-        return true
-    }
 }
 
-/** Keeps the phone awake for a minute: in that time the service looks, and decides how to go on. */
-class WakeReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = power(context).acquire(60_000)
-}
-
-private fun power(context: Context): PowerManager.WakeLock =
+internal fun power(context: Context): PowerManager.WakeLock =
     (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "transi:follow")

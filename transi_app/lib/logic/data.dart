@@ -8,6 +8,7 @@ import 'package:transit_core/transit_core.dart';
 
 import 'cells.dart';
 import 'chain.dart';
+import 'plans.dart';
 import 'settings.dart';
 
 /// Timetable and route shapes of the region.
@@ -202,7 +203,18 @@ class Filters {
 
 /// A journey that is being followed, as it is kept on the phone.
 class Followed {
-  Followed(this.journey, this.from, this.to, this.filters, {this.aboard, this.missed, this.isFar = false});
+  Followed(
+    this.journey,
+    this.from,
+    this.to,
+    this.filters, {
+    this.aboard,
+    this.missed,
+    this.isFar = false,
+    this.plan,
+    this.by,
+    this.isQuiet = false,
+  });
 
   factory Followed.fromJson(Map<String, dynamic> j) => Followed(
     Journey.fromJson(j['journey'] as Map<String, dynamic>),
@@ -212,6 +224,9 @@ class Followed {
     aboard: j['aboard'] as int?,
     missed: j['missed'] as int?,
     isFar: j['far'] == true,
+    plan: j['plan'] as int?,
+    by: j['by'] as int?,
+    isQuiet: j['quiet'] == true,
   );
 
   final Journey journey;
@@ -224,6 +239,12 @@ class Followed {
   /// Its trips are not in the timetable of the phone but in a [TripBook] of its own.
   final bool isFar;
 
+  /// The number of the plan that it comes from, and when the traveller wants to be there.
+  final int? plan, by;
+
+  /// Only what goes wrong is told.
+  final bool isQuiet;
+
   Map<String, Object> toJson() => {
     'journey': journey.toJson(),
     'from': from.toJson(),
@@ -232,13 +253,31 @@ class Followed {
     'aboard': ?aboard,
     'missed': ?missed,
     if (isFar) 'far': true,
+    'plan': ?plan,
+    'by': ?by,
+    if (isQuiet) 'quiet': true,
   };
 
-  Followed say({int? aboard, int? missed}) =>
-      Followed(journey, from, to, filters, aboard: aboard, missed: missed, isFar: isFar);
+  Followed say({int? aboard, int? missed}) => _with(journey, aboard, missed, isQuiet);
+
+  /// The same, told like any other journey.
+  Followed aloud() => _with(journey, aboard, missed, false);
+
+  Followed _with(Journey j, int? aboard, int? missed, bool isQuiet) => Followed(
+    j,
+    from,
+    to,
+    filters,
+    aboard: aboard,
+    missed: missed,
+    isFar: isFar,
+    plan: plan,
+    by: by,
+    isQuiet: isQuiet,
+  );
 
   /// The same trip with another way to go on.
-  Followed change(Journey way) => Followed(way, from, to, filters, aboard: aboard, isFar: isFar);
+  Followed change(Journey way) => _with(way, aboard, null, isQuiet);
 }
 
 /// What can be taken off the map.
@@ -263,6 +302,10 @@ class Store {
   List<PlaceRef> stations = [];
   Filters filters = const Filters();
   Followed? followed;
+
+  /// Trips that are made every week, and journeys that are followed when their time comes.
+  List<Plan> plans = [];
+  List<Followed> later = [];
 
   /// The region that is shown, and when its data were last compared with the source.
   String region = 'karlsruhe';
@@ -305,7 +348,7 @@ class Store {
       ];
       recent = [for (final p in j['recent'] as List<dynamic>) PlaceRef.fromJson(p as Map<String, dynamic>)];
       filters = Filters.fromJson(j['filters'] as Map<String, dynamic>);
-      followed = j['followed'] == null ? null : Followed.fromJson(j['followed'] as Map<String, dynamic>);
+      _takePlans(j);
       Map<String, dynamic> part(String key) => j[key] as Map<String, dynamic>? ?? const {};
       region = j['region'] as String? ?? region;
       dataChecked = j['dataChecked'] as int? ?? 0;
@@ -331,6 +374,25 @@ class Store {
     }
   }
 
+  /// What the app and the service both change. Each tells the other.
+  Map<String, Object> _plansJson() => {
+    'followed': ?followed?.toJson(),
+    if (plans.isNotEmpty) 'plans': [for (final p in plans) p.toJson()],
+    if (later.isNotEmpty) 'later': [for (final f in later) f.toJson()],
+  };
+
+  String get shared => jsonEncode(_plansJson());
+  void share(String shared) => _takePlans(jsonDecode(shared) as Map<String, dynamic>);
+
+  void _takePlans(Map<String, dynamic> j) {
+    List<T> all<T>(String key, T Function(Map<String, dynamic>) read) => [
+      for (final x in j[key] as List<dynamic>? ?? const []) read(x as Map<String, dynamic>),
+    ];
+    followed = j['followed'] == null ? null : Followed.fromJson(j['followed'] as Map<String, dynamic>);
+    plans = all('plans', Plan.fromJson);
+    later = all('later', Followed.fromJson);
+  }
+
   void save() {
     final part = File('${file.path}.part')
       ..parent.createSync(recursive: true)
@@ -340,7 +402,7 @@ class Store {
           if (chains.isNotEmpty) 'chains': [for (final c in chains) c.toJson()],
           'recent': [for (final p in recent) p.toJson()],
           'filters': filters.toJson(),
-          'followed': ?followed?.toJson(),
+          ..._plansJson(),
           'region': region,
           'dataChecked': dataChecked,
           'updateChecked': updateChecked,

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:transi/logic/clock.dart' show dayOf;
 import 'package:transi/logic/data.dart';
 import 'package:transi/logic/news.dart';
 import 'package:transi/logic/settings.dart';
@@ -149,7 +150,7 @@ void main() {
     await name('Работа');
     expect(s.model.titleOf(const PlaceRef('Karlsruhe Europaplatz', 49.00991, 8.39431)), 'Работа');
 
-    await s.tap('Добавить');
+    await s.tap(find.text('Добавить').last);
     await s.tap('Моё место');
     await name('Дом');
     await s.see(find.text('Дом'));

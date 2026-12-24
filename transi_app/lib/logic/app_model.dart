@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math' as math;
 
@@ -19,6 +20,7 @@ import 'follower.dart';
 import 'news.dart';
 import 'online.dart';
 import 'packs.dart';
+import 'plans.dart';
 import 'service.dart';
 import 'settings.dart';
 import 'squares.dart';
@@ -122,6 +124,7 @@ class AppModel extends ChangeNotifier {
     unawaited(_checkData());
     unawaited(_checkNews());
     unawaited(checkUpdate());
+    unawaited(replan());
     // The trips that are made often start with everything at hand.
     unawaited(
       reachPlaces([
@@ -699,10 +702,10 @@ class AppModel extends ChangeNotifier {
   bool _has(PlaceRef place) => _stops[place] ??= place.stops(index).isNotEmpty;
   final _stops = <PlaceRef, bool>{};
 
-  /// Whether the phone can find ways between these places. To where the traveller stands
-  /// there may be a longer walk. Unless [knows] is true for both, it does not find all of them.
+  /// Whether the phone can find ways between these places. To where the traveller stands, and to a
+  /// place of their own, there may be a longer walk. Unless [knows] is true for both, it does not find all of them.
   bool covers(PlaceRef from, PlaceRef to) =>
-      [from, to].every((p) => _has(p) || p == here && p.endpoint(index).stops.isNotEmpty);
+      [from, to].every((p) => _has(p) || (p.isPoint || p == here) && p.endpoint(index).stops.isNotEmpty);
 
   /// Whether nothing better can be found online than on the phone.
   bool isInside(PlaceRef from, PlaceRef to) =>
@@ -925,12 +928,102 @@ class AppModel extends ChangeNotifier {
     _bookFile.drop();
     _keep();
     await service.stop();
+    await replan();
+  }
+
+  /// Tells everything about the journey, not only what goes wrong.
+  Future<void> followAloud() async {
+    follower!.followed = store.followed = follower!.followed.aloud();
+    _keep();
+    await service.reload();
+  }
+
+  // What lies ahead -----------------------------------------------------------------------
+
+  /// The trips of every week and the journeys for later, each with its next day.
+  List<Due> ahead = const [];
+  Object? _planning;
+
+  /// Works out anew what lies ahead, and when the phone has to wake up for it.
+  Future<void> replan() async {
+    final mine = _planning = Object();
+    if (store.plans.isEmpty && store.later.isEmpty && ahead.isEmpty) return;
+    final found = await whatIsDue(store.plans, store.later, filters, now(), _lookFor);
+    if (_gone || !identical(mine, _planning)) return;
+    ahead = found;
+    notifyListeners();
+    // The service sets its alarms itself.
+    if (await service.running) return service.reload();
+    final next = found.firstOrNull;
+    await service.schedule(next == null ? null : math.max(next.watch, now() + 5));
+  }
+
+  Future<Found?> _lookFor(Query q) async {
+    await reachWay(q.from, q.to);
+    return isInside(q.from, q.to) ? Found(await search(q)) : lookOnline(online, q);
+  }
+
+  /// Puts a trip of every week into its place, or a new one behind the others.
+  Future<void> setPlan(Plan p) async {
+    final at = store.plans.indexWhere((x) => x.id == p.id);
+    store.plans = at < 0 ? [...store.plans, p] : ([...store.plans]..[at] = p);
+    _keep();
+    if (p.isOn) await service.allowNotices();
+    await replan();
+  }
+
+  Future<void> removePlan(Plan p) async {
+    store.plans = [
+      for (final x in store.plans)
+        if (x.id != p.id) x,
+    ];
+    _keep();
+    await replan();
+  }
+
+  /// Whether a journey can be followed before or after the one under way.
+  bool fitsLater(Journey j) {
+    final own = follower?.journey;
+    return own != null && (j.departure >= own.arrival || j.arrival <= own.departure);
+  }
+
+  /// Follows a journey when its time comes.
+  Future<void> followLater(Journey journey, PlaceRef from, PlaceRef to, {TripBook? book}) async {
+    final f = Followed(journey, from, to, filters, isFar: book != null);
+    if (book != null) _bookFile.later(f).write(book, anew: true);
+    store.later = [
+      for (final x in store.later)
+        if (x.journey.departure != journey.departure) x,
+      f,
+    ];
+    _keep();
+    await replan();
+  }
+
+  Future<void> dropLater(Followed f) async {
+    _bookFile.later(f).drop();
+    store.later = [
+      for (final x in store.later)
+        if (x.journey.departure != f.journey.departure) x,
+    ];
+    _keep();
+    await replan();
   }
 
   void _fromService(Map<dynamic, dynamic> m) {
-    if (m['stopped'] == true) {
-      store.followed = null;
-      follower = null;
+    if (m['shared'] case final String shared) {
+      // The service has begun another journey, or ended one, or has taken another way.
+      final before = store.followed;
+      store.share(shared);
+      final f = store.followed, old = follower;
+      if (f == null) {
+        follower = null;
+      } else if (old == null || jsonEncode(before?.toJson()) != jsonEncode(f.toJson())) {
+        _follow(f, f.isFar ? _bookFile.read() : null);
+        if (old != null) follower?.takeOver(old);
+        unawaited(_tick());
+      }
+      unawaited(replan());
     } else {
       final f = follower;
       // The service has found more ways on.

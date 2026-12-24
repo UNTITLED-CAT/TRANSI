@@ -3,10 +3,12 @@ import 'package:transit_core/transit_core.dart';
 
 import '../../logic/clock.dart';
 import '../../logic/data.dart';
+import '../../logic/plans.dart';
 import '../../logic/words.dart';
 import '../naming.dart';
 import '../parts.dart';
 import '../picker_page.dart';
+import '../plan_sheet.dart';
 import '../settings_page.dart';
 import '../shell.dart';
 import '../theme.dart';
@@ -47,6 +49,29 @@ class HomePanel extends StatelessWidget {
         else
           _NextTrip(trips.first, next[trips.first]),
         for (final t in trips.skip(1)) ...[_TripRow(t, next[t]), const Divider(height: 1)],
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            Expanded(child: Text('Запланированные', style: title)),
+            TextButton.icon(
+              onPressed: () => _addPlan(context),
+              icon: const Icon(Icons.add, size: 19),
+              label: const Text('Добавить'),
+            ),
+          ],
+        ),
+        if (m.store.plans.isEmpty && m.store.later.isEmpty)
+          Text(
+            'Поездки по дням недели. За час до выезда приложение проверит путь и сообщит, если что-то не так.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        for (final d in m.ahead)
+          d.plan == null
+              ? _LaterRow(d.later!)
+              : _PlanRow(m.store.plans.where((p) => p.id == d.plan!.id).firstOrNull ?? d.plan!, d),
+        // Those that rest, and new ones that are still looked for.
+        for (final p in m.store.plans)
+          if (!m.ahead.any((d) => d.plan?.id == p.id)) _PlanRow(p, null),
         if (m.store.chains.isNotEmpty) ...[
           const SizedBox(height: 18),
           Text('Поездки по частям', style: title),
@@ -113,6 +138,96 @@ Future<void> _add(BuildContext context) async {
   // A point is nothing without a name.
   final name = await askName(context, 'Как назвать это место?', '');
   if (name != null && name.isNotEmpty) m.toggleStar(PlaceRef.point(name, p.lat, p.lon));
+}
+
+Future<void> _addPlan(BuildContext context) async {
+  final from = await open<PlaceRef>(context, const PickerPage(hint: 'Откуда'));
+  if (from == null || !context.mounted) return;
+  final to = await open<PlaceRef>(context, const PickerPage(hint: 'Куда'));
+  if (to == null || !context.mounted) return;
+  // "My place" is somewhere else tomorrow.
+  PlaceRef fixed(PlaceRef p) => p == ModelScope.read(context).here ? PlaceRef.point('Место на карте', p.lat, p.lon) : p;
+  await PlanSheet.open(context, Plan(now(), fixed(from), fixed(to), 8 * 60, const {1, 2, 3, 4, 5}, arrive: true));
+}
+
+/// A trip of every week, with its next day.
+class _PlanRow extends StatelessWidget {
+  const _PlanRow(this.plan, this.due);
+
+  final Plan plan;
+  final Due? due;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ModelScope.of(context), small = Theme.of(context).textTheme.bodySmall!, d = due, way = d?.way;
+    final works = way != null && d!.book == null && m.newsOn(way.rides).isNotEmpty;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        m.titleOf(plan.to),
+        style: TextStyle(fontWeight: FontWeight.w500, color: plan.isOn ? null : Hue.soft),
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('от ${m.titleOf(plan.from)}', style: small),
+          Text(planText(plan), style: small),
+          if (!plan.isOn)
+            Text('на паузе', style: small)
+          else if (d != null)
+            Text(dueText(m, d), style: small.copyWith(color: way == null ? Hue.late : Hue.accent)),
+          if (works) Text('на пути ремонт', style: small.copyWith(color: Hue.warnText)),
+        ],
+      ),
+      trailing: PopupMenuButton<VoidCallback>(
+        tooltip: 'Изменить поездку: ${m.titleOf(plan.to)}',
+        icon: const Icon(Icons.more_vert, color: Hue.soft),
+        onSelected: (does) => does(),
+        itemBuilder: (_) => [
+          PopupMenuItem(value: () => PlanSheet.open(context, plan), child: const Text('Дни и время')),
+          if (d != null)
+            PopupMenuItem(
+              value: () => m.setPlan(plan.copyWith(done: d.day)),
+              child: Text('Пропустить: ${dayText(d.start, now())}'),
+            ),
+          PopupMenuItem(
+            value: () => m.setPlan(plan.copyWith(isOn: !plan.isOn)),
+            child: Text(plan.isOn ? 'Поставить на паузу' : 'Включить'),
+          ),
+          PopupMenuItem(value: () => m.removePlan(plan), child: const Text('Удалить')),
+        ],
+      ),
+      onTap: () => way == null
+          ? PlanSheet.open(context, plan)
+          : Shell.of(context).push(JourneyView(way, plan.from, plan.to, book: d!.book)),
+    );
+  }
+}
+
+/// A journey that is followed when its time comes.
+class _LaterRow extends StatelessWidget {
+  const _LaterRow(this.journey);
+
+  final Followed journey;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ModelScope.of(context), j = journey.journey, small = Theme.of(context).textTheme.bodySmall!;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(m.titleOf(journey.to), style: const TextStyle(fontWeight: FontWeight.w500)),
+      subtitle: Text(
+        'от ${m.titleOf(journey.from)}, один раз\n${dayText(j.departure, now())} ${clock(j.departure)}, '
+        '${ridesText(j)}',
+        style: small,
+      ),
+      trailing: IconButton(
+        tooltip: 'Убрать из запланированных',
+        icon: const Icon(Icons.close, color: Hue.soft),
+        onPressed: () => m.dropLater(journey),
+      ),
+    );
+  }
 }
 
 /// Said of a trip that the timetable on the phone does not have.

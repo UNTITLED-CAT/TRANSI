@@ -15,6 +15,15 @@ class BookFile {
 
   final File file;
 
+  /// The book of a journey that is followed later.
+  BookFile later(Followed f) => BookFile(File('${file.parent.path}/journey-${f.journey.departure}.json'));
+
+  /// Takes the place of this one.
+  void moveTo(BookFile other) {
+    if (file.existsSync()) file.renameSync(other.file.path);
+    _version = other._version = 0;
+  }
+
   /// The version that lies there, as far as this side knows.
   int _version = 0;
 

@@ -9,6 +9,7 @@ import '../../logic/follower.dart';
 import '../../logic/words.dart';
 import '../news_box.dart';
 import '../parts.dart';
+import '../plan_sheet.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../way_card.dart';
@@ -98,11 +99,24 @@ class _JourneyPanelState extends State<JourneyPanel> {
                   ? null
                   : () async {
                       setState(() => _starting = true);
-                      await shell.follow(s.journey, widget.from!, widget.to!, book: f.book);
+                      if (m.fitsLater(s.journey)) {
+                        await m.followLater(s.journey, widget.from!, widget.to!, book: f.book);
+                        shell.say('Запланировано. Слежение начнётся за час до выезда');
+                      } else {
+                        await shell.follow(s.journey, widget.from!, widget.to!, book: f.book);
+                      }
                       if (mounted) setState(() => _starting = false);
                     },
               icon: const Icon(Icons.notifications_active_outlined),
-              label: Text(gone ? 'Поездка уже прошла' : 'Следить за поездкой'),
+              label: Text(
+                gone
+                    ? 'Поездка уже прошла'
+                    : own == null
+                    ? 'Следить за поездкой'
+                    : m.fitsLater(s.journey)
+                    ? 'Запланировать'
+                    : 'Следить вместо текущей',
+              ),
             ),
     );
     final small = Theme.of(context).textTheme.bodySmall!, day = dayText(s.journey.departure, t);
@@ -155,6 +169,13 @@ class _JourneyPanelState extends State<JourneyPanel> {
                   widget.fromChain ? shell.back() : shell.push(ChainView.of(s.journey, widget.from!, widget.to!)),
               icon: const Icon(Icons.tune, size: 19),
               label: const Text('Изменить по частям'),
+            ),
+          ),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => PlanSheet.open(context, planLike(s.journey, widget.from!, widget.to!)),
+              icon: const Icon(Icons.event_repeat, size: 19),
+              label: const Text('Повторять по дням'),
             ),
           ),
           Text(
@@ -342,6 +363,8 @@ class _JourneyPanelState extends State<JourneyPanel> {
             ),
           ],
         ),
+      if (f.followed.isQuiet)
+        TextButton(onPressed: m.followAloud, child: const Text('Напоминать о выходе и пересадках')),
       TextButton(onPressed: m.stopFollowing, child: const Text('Закончить слежение')),
     ];
   }

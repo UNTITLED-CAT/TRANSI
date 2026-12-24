@@ -40,6 +40,8 @@ class FakeTransitous {
         ],
       };
     }
+    // No other question is answered, such as a search for places.
+    if (q['tripId'] == null) return null;
     final run = int.parse(q['tripId']!.substring(2)), n = table.patternOf(run).length;
     return {
       'legs': [

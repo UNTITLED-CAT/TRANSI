@@ -1,4 +1,4 @@
-group = "app.transi.awake"
+group = "app.transi.watch"
 version = "1.0"
 
 plugins {
@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.transi.awake"
+    namespace = "app.transi.watch"
     compileSdk = 37
 
     compileOptions {
@@ -23,4 +23,10 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    implementation("androidx.core:core:1.18.0")
+    // The service that is started by the alarm.
+    implementation(project(":flutter_foreground_task"))
 }
