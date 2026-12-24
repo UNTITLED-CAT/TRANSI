@@ -26,6 +26,9 @@ class FollowService {
   /// Starts following what the store holds. False when the phone does not allow it.
   Future<bool> start({bool ask = true}) async => false;
   Future<void> reload() async {}
+
+  /// Has the service send what it knows, without asking the network again.
+  Future<void> ask() async {}
   Future<void> stop() async {}
 }
 
@@ -81,6 +84,9 @@ class AndroidFollowService extends FollowService {
   Future<void> reload() async => FlutterForegroundTask.sendDataToTask('reload');
 
   @override
+  Future<void> ask() async => FlutterForegroundTask.sendDataToTask('ask');
+
+  @override
   Future<void> stop() async {
     if (await running) await FlutterForegroundTask.stopService();
   }
@@ -99,7 +105,10 @@ class FollowTask extends TaskHandler {
   Usage? _usage;
   Follower? _follower;
   int _nextLook = 0;
-  bool _busy = false;
+  bool _busy = false, _finished = false;
+
+  /// When the last urgent notice has had its time.
+  int? _urgentUntil;
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
@@ -126,7 +135,11 @@ class FollowTask extends TaskHandler {
         ..trips.addAll(old.trips)
         ..fetched = old.fetched;
       // The same plan: what was already told is not told again.
-      if (_sameWay(old.journey, _follower!.journey)) _follower!.policy = old.policy;
+      if (_sameWay(old.journey, _follower!.journey)) {
+        _follower!.policy = old.policy;
+      } else {
+        unawaited(_clear());
+      }
     }
     final notices = _store!.notices;
     _follower?.policy
@@ -161,9 +174,16 @@ class FollowTask extends TaskHandler {
       _nextLook = now() + f.pause(s, now()) - 5;
       final (title, text) = statusLine(f, s, now());
       await FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text);
+      if (_urgentUntil case final until? when now() > until) {
+        await _notes.cancel(id: _urgent);
+        _urgentUntil = null;
+      }
       for (final n in f.policy.decide(s, now: now(), trips: f.trips)) {
         if (!_store!.notices.tells(n.kind)) continue;
-        if (noticeText(n) case (final title, final body)?) await _tell(title, body, urgent: n.urgent);
+        if (noticeText(n) case (final title, final body)?) {
+          await _tell(title, body, urgent: n.urgent);
+          if (n.urgent) _urgentUntil = usefulUntil(n.kind, s, now());
+        }
       }
       FlutterForegroundTask.sendDataToMain(f.pack());
     } finally {
@@ -171,8 +191,17 @@ class FollowTask extends TaskHandler {
     }
   }
 
+  static const _urgent = 1, _quiet = 2;
+
+  /// Takes away what was told about a journey that nobody follows any more.
+  Future<void> _clear() async {
+    _urgentUntil = null;
+    await _notes.cancel(id: _urgent);
+    await _notes.cancel(id: _quiet);
+  }
+
   Future<void> _tell(String title, String body, {required bool urgent}) => _notes.show(
-    id: urgent ? 1 : 2,
+    id: urgent ? _urgent : _quiet,
     title: title,
     body: body,
     notificationDetails: NotificationDetails(
@@ -187,6 +216,8 @@ class FollowTask extends TaskHandler {
   );
 
   Future<void> _finish([String? why]) async {
+    _finished = true;
+    await _clear();
     if (why != null) await _tell('Слежение остановлено', why, urgent: false);
     (_store!..load())
       ..followed = null
@@ -202,6 +233,7 @@ class FollowTask extends TaskHandler {
       _load();
       unawaited(_look());
     }
+    if (_follower case final f? when data == 'ask' && f.fetched > 0) FlutterForegroundTask.sendDataToMain(f.pack());
   }
 
   @override
@@ -210,5 +242,9 @@ class FollowTask extends TaskHandler {
   }
 
   @override
-  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async => _follower = null;
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
+    _follower = null;
+    // Stopped by the traveller in the app, not by the system.
+    if (!_finished && _store != null && (_store!..load()).followed == null) await _clear();
+  }
 }

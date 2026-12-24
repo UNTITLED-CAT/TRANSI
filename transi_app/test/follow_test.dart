@@ -3,6 +3,9 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:material_ui/material_ui.dart';
 import 'package:transi/logic/data.dart';
 import 'package:transi/logic/engine.dart';
+import 'package:transi/logic/follower.dart';
+import 'package:transi/logic/online.dart';
+import 'package:transi/logic/service.dart';
 import 'package:transi/logic/settings.dart';
 import 'package:transi/logic/words.dart';
 import 'package:transi/ui/map_boards.dart';
@@ -19,6 +22,18 @@ import 'package:transit_core/transit_core.dart';
 
 import 'fake_transitous.dart';
 import 'phone.dart';
+
+/// A service that runs already and knows something.
+class _Running extends FollowService {
+  _Running(this.known);
+  final Follower known;
+
+  @override
+  Future<bool> get running async => true;
+
+  @override
+  Future<void> ask() async => onUpdate(known.pack());
+}
 
 void main() {
   setUpAll(loadFonts);
@@ -197,6 +212,37 @@ void main() {
     await p.section('Поездки');
     expect(find.byType(JourneyPanel), findsOneWidget);
     await p.close();
+  });
+
+  testWidgets('an opened app knows at once what the service knows', (tester) async {
+    final net = FakeTransitous(table, late: {first.run: 120, second.run: 0});
+    final followed = Followed(Journey.fromJson(tight.toJson()), from, to, filters);
+    final known = Follower(table, PlaceIndex(table), Online(get: (p) async => net.call(p)), followed);
+    await known.refresh(start);
+    final asked = <String>[];
+    final p = await Phone.open(
+      tester,
+      start,
+      online: (path) {
+        asked.add(path);
+        return null;
+      },
+      prepare: (s) => s.followed = followed,
+      service: _Running(known),
+    );
+    expect(p.model.follower!.trips[first.run]?.live?.departure[first.board], 120);
+    expect(asked.where((a) => a.contains('trip')), isEmpty);
+    await p.close();
+  });
+
+  test('an urgent notice goes when its time is over', () {
+    final s = Follower(table, PlaceIndex(table), Online(get: (_) async => null), Followed(tight, from, to, filters));
+    int? until(NoticeKind kind, int now) => usefulUntil(kind, s.check(now)!, now);
+    final leave = first.from.departure, change = first.to.arrival;
+    expect(until(NoticeKind.leave, start), leave + 60);
+    expect(until(NoticeKind.getOff, leave + 60), change + 60);
+    expect(until(NoticeKind.track, change), second.from.departure + 60);
+    expect(until(NoticeKind.broken, start), isNull);
   });
 
   testWidgets('express: the next four departures, without the name of the stop', (tester) async {

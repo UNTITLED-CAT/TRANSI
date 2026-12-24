@@ -71,6 +71,7 @@ class Phone {
     bool streets = false,
     Uint8List? Function(String name)? files,
     MapSquares Function(Directory dir, Streets streets)? squares,
+    FollowService? service,
   }) async {
     clock.now = () => time + tester.binding.clock.now().difference(_start).inSeconds;
     clock.exactNow = () => time + tester.binding.clock.now().difference(_start).inMilliseconds / 1000;
@@ -118,7 +119,7 @@ class Phone {
             DirectEngine(engine),
             store,
             Online(get: (p) async => online?.call(p)),
-            FollowService(),
+            service ?? FollowService(),
             info: info,
             packs: packs(Directory('${dir.path}/regions'), fetch: files),
             streets: streets ? Phone.streets : null,

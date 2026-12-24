@@ -5,6 +5,18 @@ import 'package:transit_core/transit_core.dart';
 import 'data.dart';
 import 'online.dart';
 
+/// Until when an urgent notice is of use: "leave" until the departure, "get off" until the arrival.
+/// Null: as long as the journey is followed.
+int? usefulUntil(NoticeKind kind, TrackStatus s, int now) {
+  final times = switch (kind) {
+    NoticeKind.leave || NoticeKind.track => s.rides.map((r) => r.departure),
+    NoticeKind.getOff => s.rides.map((r) => r.arrival),
+    _ => const <int>[],
+  };
+  final next = times.where((t) => t >= now).firstOrNull;
+  return next == null ? null : next + 60;
+}
+
 /// Keeps one journey up to date. The app and the background service both use it, so they
 /// never disagree.
 class Follower {

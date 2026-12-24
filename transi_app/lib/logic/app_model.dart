@@ -94,6 +94,7 @@ class AppModel extends ChangeNotifier {
     if (follower != null) {
       // The system may have stopped the service, as after an update of the app.
       if (!(status?.finished ?? true) && !await service.running) await service.start(ask: false);
+      await service.ask();
       unawaited(_tick());
     }
   }
