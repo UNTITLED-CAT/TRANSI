@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:awake/awake.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
@@ -52,8 +53,8 @@ class AndroidFollowService extends FollowService {
         // Following goes on after a restart of the phone or an update of the app.
         autoRunOnBoot: true,
         autoRunOnMyPackageReplaced: true,
-        allowWakeLock: true,
-        allowWifiLock: true,
+        // Those would last from beginning to end, also through the night before: see [Awake].
+        allowWakeLock: false,
       ),
     );
   }
@@ -101,6 +102,7 @@ void followInBackground() => FlutterForegroundTask.setTaskHandler(FollowTask());
 /// what to follow.
 class FollowTask extends TaskHandler {
   final _notes = FlutterLocalNotificationsPlugin();
+  final _awake = const Awake();
   final _online = Online();
   RegionData? _region, _data;
   RegionInfo? _info;
@@ -119,6 +121,7 @@ class FollowTask extends TaskHandler {
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
     WidgetsFlutterBinding.ensureInitialized();
     DartPluginRegistrant.ensureInitialized();
+    await _awake.hold(true);
     await _notes.initialize(
       settings: const InitializationSettings(android: AndroidInitializationSettings('ic_notification')),
     );
@@ -180,7 +183,11 @@ class FollowTask extends TaskHandler {
         await _finish(s == null ? 'Рейсов этой поездки больше нет в расписании' : null);
         return;
       }
-      _nextLook = now() + f.pause(s, now()) - 5;
+      // Long before the start the phone may sleep until it is woken.
+      final rest = f.restUntil(s, now());
+      final sleeps = await _awake.wakeAt(rest) && rest != null;
+      await _awake.hold(!sleeps);
+      _nextLook = sleeps ? rest : now() + f.pause(s, now()) - 5;
       final (title, text) = statusLine(f, s, now());
       await FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text);
       if (_urgentUntil case final until? when now() > until) {
@@ -251,6 +258,7 @@ class FollowTask extends TaskHandler {
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _follower = null;
+    await _awake.wakeAt(null);
     // Stopped by the traveller in the app, not by the system.
     if (!_finished && _store != null && (_store!..load()).followed == null) await _clear();
   }

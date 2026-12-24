@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- To wake up in time for a journey that the user has asked to be reminded of. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
+
+    <application>
+        <receiver android:name=".WakeReceiver" android:exported="false"/>
+    </application>
+</manifest>

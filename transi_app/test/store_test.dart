@@ -31,7 +31,7 @@ void main() {
     Store(file)
       ..trips = const [SavedTrip(a, b)]
       ..recent = const [b]
-      ..filters = const Filters(without: {Mode.bus}, maxTransfers: 1, margin: 5, maxWalk: 10, pace: 1.3, via: a)
+      ..filters = const Filters(without: {Mode.bus}, maxTransfers: 1, margin: 5, maxWalk: 10, pace: 1.3)
       ..followed = Followed(way, a, b, const Filters(), missed: 0)
       ..live = const LiveSettings(onMobile: LiveMode.timetable)
       ..vehicles = const VehicleLook(length: .5, maxLength: 300)
@@ -47,7 +47,7 @@ void main() {
     expect(s.recent, const [b]);
     expect(
       s.filters.toJson(),
-      const Filters(without: {Mode.bus}, maxTransfers: 1, margin: 5, maxWalk: 10, pace: 1.3, via: a).toJson(),
+      const Filters(without: {Mode.bus}, maxTransfers: 1, margin: 5, maxWalk: 10, pace: 1.3).toJson(),
     );
     expect(s.followed!.journey.rebind(Phone.data.table)!.rides.first.run, way.rides.first.run);
     expect(s.followed!.missed, 0);

@@ -38,23 +38,40 @@ class RegionData {
 
 /// A place as it is saved. Stop numbers change with every timetable, names do not.
 class PlaceRef {
-  const PlaceRef(this.name, this.lat, this.lon);
+  const PlaceRef(this.name, this.lat, this.lon, {this.label, this.isPoint = false});
+
+  /// A place that is no stop, under the name that the traveller gives it.
+  const PlaceRef.point(this.name, this.lat, this.lon) : label = null, isPoint = true;
 
   PlaceRef.of(Place p) : this(p.name, p.lat, p.lon);
 
-  factory PlaceRef.fromJson(Map<String, dynamic> j) =>
-      PlaceRef(j['name'] as String, (j['lat'] as num).toDouble(), (j['lon'] as num).toDouble());
+  factory PlaceRef.fromJson(Map<String, dynamic> j) => PlaceRef(
+    j['name'] as String,
+    (j['lat'] as num).toDouble(),
+    (j['lon'] as num).toDouble(),
+    label: j['label'] as String?,
+    isPoint: j['point'] == true,
+  );
 
   final String name;
   final double lat, lon;
 
-  Map<String, Object> toJson() => {'name': name, 'lat': lat, 'lon': lon};
+  /// What the traveller calls a stop, as "Работа". Only those with a star have one.
+  final String? label;
+  final bool isPoint;
+
+  Map<String, Object> toJson() => {'name': name, 'lat': lat, 'lon': lon, 'label': ?label, if (isPoint) 'point': true};
+
+  /// The same place called something else. Without a [text] a stop goes back to its own name.
+  PlaceRef called(String text) =>
+      isPoint ? PlaceRef.point(text, lat, lon) : PlaceRef(name, lat, lon, label: text.isEmpty ? null : text);
 
   /// Seconds on foot from here to [other], along streets.
   int walkTo(PlaceRef other) => walkTime(distance(lat, lon, other.lat, other.lon));
 
   /// Which of its names a place shows can change with a new timetable, so all of them count.
   Place? _place(PlaceIndex index) {
+    if (isPoint) return null;
     final near = index.places.where((p) => distance(p.lat, p.lon, lat, lon) < 1000).toList();
     return near.where((p) => p.name == name).firstOrNull ??
         near.where((p) => p.stops.any((s) => index.table.stopNames[s] == name)).firstOrNull;
@@ -114,7 +131,6 @@ class Filters {
     this.margin = 0,
     this.maxWalk = 20,
     this.pace = 1,
-    this.via,
   });
 
   factory Filters.fromJson(Map<String, dynamic> j) => Filters(
@@ -127,7 +143,6 @@ class Filters {
     margin: j['margin'] as int? ?? 0,
     maxWalk: j['maxWalk'] as int? ?? 20,
     pace: (j['pace'] as num?)?.toDouble() ?? 1,
-    via: j['via'] == null ? null : PlaceRef.fromJson(j['via'] as Map<String, dynamic>),
   );
 
   final bool deutschlandticket;
@@ -143,10 +158,9 @@ class Filters {
   /// Walks take this many times as long as usual: more than 1 for who walks slowly. It belongs
   /// to the traveller, not to one search, so it is no filter and stays when those are cleared.
   final double pace;
-  final PlaceRef? via;
 
   /// The usual search. The stop on the way stays with [keepVia].
-  Filters cleared({bool keepVia = false}) => Filters(pace: pace, via: keepVia ? via : null);
+  Filters cleared() => Filters(pace: pace);
 
   Filters copyWith({
     bool? deutschlandticket,
@@ -155,7 +169,6 @@ class Filters {
     int? margin,
     int? maxWalk,
     double? pace,
-    PlaceRef? Function()? via,
   }) => Filters(
     deutschlandticket: deutschlandticket ?? this.deutschlandticket,
     without: without ?? this.without,
@@ -163,7 +176,6 @@ class Filters {
     margin: margin ?? this.margin,
     maxWalk: maxWalk ?? this.maxWalk,
     pace: pace ?? this.pace,
-    via: via == null ? this.via : via(),
   );
 
   Map<String, Object> toJson() => {
@@ -173,7 +185,6 @@ class Filters {
     'margin': margin,
     'maxWalk': maxWalk,
     if (pace != 1) 'pace': pace,
-    'via': ?via?.toJson(),
   };
 
   SearchOptions get options => SearchOptions(
@@ -185,14 +196,8 @@ class Filters {
   );
 
   /// How many filters differ from the usual search.
-  int get count => [
-    deutschlandticket,
-    without.isNotEmpty,
-    maxTransfers < 4,
-    margin > 0,
-    maxWalk < 20,
-    via != null,
-  ].where((x) => x).length;
+  int get count =>
+      [deutschlandticket, without.isNotEmpty, maxTransfers < 4, margin > 0, maxWalk < 20].where((x) => x).length;
 }
 
 /// A journey that is being followed, as it is kept on the phone.
@@ -254,7 +259,7 @@ class Store {
   List<SavedChain> chains = [];
   List<PlaceRef> recent = [];
 
-  /// Stations with a star.
+  /// Places with a star: stops, and points on the map that have a name.
   List<PlaceRef> stations = [];
   Filters filters = const Filters();
   Followed? followed;
@@ -262,6 +267,10 @@ class Store {
   /// The region that is shown, and when its data were last compared with the source.
   String region = 'karlsruhe';
   int dataChecked = 0;
+
+  /// When a newer version of the app was looked for, and the version that the traveller put off.
+  int updateChecked = 0;
+  String? updateLater;
 
   /// The app was never used on this phone: it says hello first.
   bool isNew = false;
@@ -300,6 +309,8 @@ class Store {
       Map<String, dynamic> part(String key) => j[key] as Map<String, dynamic>? ?? const {};
       region = j['region'] as String? ?? region;
       dataChecked = j['dataChecked'] as int? ?? 0;
+      updateChecked = j['updateChecked'] as int? ?? 0;
+      updateLater = j['updateLater'] as String?;
       isNew = j['isNew'] as bool? ?? false;
       camera = switch (j['camera']) {
         [final num lat, final num lon, final num zoom] => (lat.toDouble(), lon.toDouble(), zoom.toDouble()),
@@ -332,6 +343,8 @@ class Store {
           'followed': ?followed?.toJson(),
           'region': region,
           'dataChecked': dataChecked,
+          'updateChecked': updateChecked,
+          'updateLater': ?updateLater,
           if (isNew) 'isNew': true,
           if (camera case (final lat, final lon, final zoom)) 'camera': [lat, lon, zoom],
           'live': live.toJson(),

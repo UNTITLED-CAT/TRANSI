@@ -4,7 +4,6 @@ import 'package:transit_core/transit_core.dart';
 import '../logic/data.dart';
 import '../logic/words.dart';
 import 'parts.dart';
-import 'picker_page.dart';
 import 'theme.dart';
 
 /// The filters that are used most, to switch with one touch, and the way to all of them.
@@ -47,7 +46,6 @@ class FilterChips extends StatelessWidget {
           chip('Deutschlandticket', f.deutschlandticket, f.copyWith(deutschlandticket: !f.deutschlandticket)),
           chip('Без пересадок', f.maxTransfers == 0, f.copyWith(maxTransfers: f.maxTransfers == 0 ? 4 : 0)),
           chip('Запас +5 мин', f.margin == 5, f.copyWith(margin: f.margin == 5 ? 0 : 5)),
-          if (f.via != null) chip('Через ${shortName(f.via!.name)}', true, f.copyWith(via: () => null)),
         ],
       ),
     );
@@ -144,23 +142,6 @@ class FiltersPage extends StatelessWidget {
               value: f.maxWalk,
               onChanged: (n) => m.setFilters(f.copyWith(maxWalk: n)),
             ),
-          ),
-          group(
-            'Через остановку',
-            f.via == null
-                ? OutlinedButton.icon(
-                    icon: const Icon(Icons.add),
-                    label: const Text('Добавить остановку'),
-                    onPressed: () async {
-                      final p = await open<PlaceRef>(context, const PickerPage(hint: 'Через: остановка', here: false));
-                      if (p != null) m.setFilters(m.filters.copyWith(via: () => p));
-                    },
-                  )
-                : InputChip(
-                    label: Text(shortName(f.via!.name)),
-                    deleteButtonTooltipMessage: 'Убрать',
-                    onDeleted: () => m.setFilters(f.copyWith(via: () => null)),
-                  ),
           ),
         ],
       ),

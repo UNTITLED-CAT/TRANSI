@@ -4,10 +4,13 @@ import 'package:transit_core/transit_core.dart';
 import '../../logic/clock.dart';
 import '../../logic/data.dart';
 import '../../logic/words.dart';
+import '../naming.dart';
 import '../parts.dart';
+import '../picker_page.dart';
 import '../settings_page.dart';
 import '../shell.dart';
 import '../theme.dart';
+import '../update_sheet.dart';
 import 'ways_panel.dart' show chainText, openChain;
 
 /// The trips that are made often, with the time to set out, and the stations with a star.
@@ -38,6 +41,7 @@ class HomePanel extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
+        const UpdateLine(),
         if (trips.isEmpty)
           Text('Найдите поездку и нажмите на звезду, она появится здесь.', style: Theme.of(context).textTheme.bodySmall)
         else
@@ -55,23 +59,60 @@ class HomePanel extends StatelessWidget {
               onTap: () => openChain(context, c),
             ),
         ],
-        if (m.store.stations.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          Text('Мои станции', style: title),
-          for (final p in m.store.stations)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(shortName(p.name), style: const TextStyle(fontWeight: FontWeight.w500)),
-              subtitle: m.walkTo(p) == null
-                  ? null
-                  : Text('идти ${minutes(m.walkTo(p)! + 59)}', style: Theme.of(context).textTheme.bodySmall),
-              trailing: const Icon(Icons.chevron_right, color: Hue.soft),
-              onTap: () => shell.push(StationView(p)),
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            Expanded(child: Text('Избранное', style: title)),
+            TextButton.icon(
+              onPressed: () => _add(context),
+              icon: const Icon(Icons.add, size: 19),
+              label: const Text('Добавить'),
             ),
-        ],
+          ],
+        ),
+        if (m.store.stations.isEmpty)
+          Text(
+            'Остановка или место, где вы сейчас, под вашим названием.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        for (final p in m.store.stations)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(m.titleOf(p), style: const TextStyle(fontWeight: FontWeight.w500)),
+            subtitle: switch ([
+              if (p.label != null) shortName(p.name),
+              if (m.walkTo(p) case final w?) w < 60 ? 'рядом с вами' : 'идти ${minutes(w + 59)}',
+            ]) {
+              [] => null,
+              final about => Text(about.join(', '), style: Theme.of(context).textTheme.bodySmall),
+            },
+            trailing: PopupMenuButton<VoidCallback>(
+              tooltip: 'Изменить: ${m.titleOf(p)}',
+              icon: const Icon(Icons.more_vert, color: Hue.soft),
+              onSelected: (does) => does(),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: () => nameIt(context, p), child: const Text('Подписать')),
+                PopupMenuItem(value: () => m.toggleStar(p), child: const Text('Убрать')),
+              ],
+            ),
+            onTap: () => p.isPoint ? shell.plan(null, p) : shell.push(StationView(p)),
+          ),
       ],
     );
   }
+}
+
+Future<void> _add(BuildContext context) async {
+  final m = ModelScope.read(context);
+  final p = await open<PlaceRef>(context, const PickerPage(hint: 'Остановка или ваше место'));
+  if (p == null || !context.mounted) return;
+  if (p != m.here) {
+    if (!m.isStarred(p)) m.toggleStar(p);
+    return nameIt(context, p);
+  }
+  // A point is nothing without a name.
+  final name = await askName(context, 'Как назвать это место?', '');
+  if (name != null && name.isNotEmpty) m.toggleStar(PlaceRef.point(name, p.lat, p.lon));
 }
 
 /// Said of a trip that the timetable on the phone does not have.
@@ -107,7 +148,7 @@ class TripBar extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: Shell.of(context).nextRides,
     builder: (context, next, _) {
-      final trip = ModelScope.of(context).tripsFromHere.first;
+      final m = ModelScope.of(context), trip = m.tripsFromHere.first;
       final (:go, :walk, :ways) = _timing(context, trip, next[trip]);
       final near = go != null && go - now() < 60;
       return Material(
@@ -122,7 +163,7 @@ class TripBar extends StatelessWidget {
                 if (ways.isNotEmpty) ...[RideChip(ways.first.rides.first, size: 13), const SizedBox(width: 10)],
                 Expanded(
                   child: Text(
-                    shortName(trip.to.name),
+                    m.titleOf(trip.to),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500),
@@ -168,7 +209,7 @@ class _NextTrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (:go, :walk, :ways) = _timing(context, trip, next);
-    final small = Theme.of(context).textTheme.bodySmall!;
+    final m = ModelScope.of(context), small = Theme.of(context).textTheme.bodySmall!;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Panel(
@@ -185,9 +226,9 @@ class _NextTrip extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(shortName(trip.to.name), style: Theme.of(context).textTheme.titleLarge),
+                      Text(m.titleOf(trip.to), style: Theme.of(context).textTheme.titleLarge),
                       Text(
-                        'от ${shortName(trip.from.name)}${walk >= 60 ? ', идти ${minutes(walk + 59)}' : ''}',
+                        'от ${m.titleOf(trip.from)}${walk >= 60 ? ', идти ${minutes(walk + 59)}' : ''}',
                         style: small.copyWith(fontSize: 14),
                       ),
                     ],
@@ -254,7 +295,8 @@ class _TripRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (:go, walk: _, :ways) = _timing(context, trip, next);
-    final small = Theme.of(context).textTheme.bodySmall, known = ModelScope.of(context).covers(trip.from, trip.to);
+    final m = ModelScope.of(context), small = Theme.of(context).textTheme.bodySmall;
+    final known = m.covers(trip.from, trip.to);
     final far = !known || next != null && _isFar(context, trip, ways);
     return InkWell(
       onTap: () => Shell.of(context).push(WaysView(trip.from, trip.to)),
@@ -276,9 +318,9 @@ class _TripRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(shortName(trip.to.name), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+                  Text(m.titleOf(trip.to), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
                   Text(
-                    'от ${shortName(trip.from.name)}'
+                    'от ${m.titleOf(trip.from)}'
                     '${far ? ', $farTrip' : ''}',
                     style: small,
                   ),

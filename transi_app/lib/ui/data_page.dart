@@ -76,10 +76,6 @@ class _DataPageState extends State<DataPage> {
     return dayText(d.millisecondsSinceEpoch ~/ 1000, 0);
   }
 
-  static String _size(int bytes) => bytes < 1 << 20
-      ? '${(bytes / 1024).round()} КБ'
-      : '${(bytes / 1048576).toStringAsFixed(1).replaceAll('.', ',')} МБ';
-
   @override
   Widget build(BuildContext context) {
     final m = ModelScope.of(context), text = Theme.of(context).textTheme, catalog = m.catalog ?? const [];
@@ -131,7 +127,7 @@ class _DataPageState extends State<DataPage> {
               children: [
                 Expanded(
                   child: Text(
-                    'Карта ${_size(squares.size + (m.beyond?.size ?? 0))}, расписание ${_size(m.cells?.size ?? 0)}',
+                    'Карта ${sizeText(squares.size + (m.beyond?.size ?? 0))}, расписание ${sizeText(m.cells?.size ?? 0)}',
                   ),
                 ),
                 TextButton(
@@ -171,7 +167,7 @@ class _DataPageState extends State<DataPage> {
                         Text(r.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
                         Text(
                           here[r.id] == null
-                              ? 'до ${_day(r.until)}, ${_size(r.size)}'
+                              ? 'до ${_day(r.until)}, ${sizeText(r.size)}'
                               : 'на телефоне, до ${_day(here[r.id]!.until)}',
                           style: text.bodySmall,
                         ),

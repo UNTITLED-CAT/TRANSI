@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:transit_core/transit_core.dart';
 
 import 'follower.dart';
+import 'news.dart';
 
 /// All sentences that both the screens and the notifications say.
 
@@ -143,6 +144,29 @@ String dayText(int time, int now) {
   return '${week[d.weekday - 1]}, ${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}';
 }
 
+String sizeText(int bytes) => bytes < 1 << 20
+    ? '${(bytes / 1024).round()} КБ'
+    : '${(bytes / 1048576).toStringAsFixed(1).replaceAll('.', ',')} МБ';
+
+/// When works are, as far as that is known.
+String noticeDays(WorkNotice n, int now) {
+  final today = dayOf(now), year = DateTime.fromMillisecondsSinceEpoch(today * 86400000, isUtc: true).year;
+  String name(int day) {
+    final d = DateTime.fromMillisecondsSinceEpoch(day * 86400000, isUtc: true);
+    return '${'${d.day}'.padLeft(2, '0')}.${'${d.month}'.padLeft(2, '0')}${d.year == year ? '' : '.${d.year}'}';
+  }
+
+  return switch ((n.from, n.to)) {
+    (final a?, final b?) when a == b => a == today ? 'сегодня' : name(a),
+    (final a?, final b?) => 'с ${name(a)} по ${name(b)}',
+    (final a?, null) => 'с ${name(a)}',
+    (null, final b?) => 'по ${name(b)}',
+    _ => '',
+  };
+}
+
+/// The day here, in days since 1970.
+int dayOf(int time) => _day(time);
 int _day(int time) => (time + localOffset(time)) ~/ 86400;
 
 /// The line that stays among the notifications: a title and what comes next.
@@ -175,8 +199,10 @@ int _day(int time) => (time + localOffset(time)) ~/ 86400;
     );
   }
   if (s.current >= s.rides.length - 1 && now >= s.rides.last.arrival) return ('Пешком до $goal', _first(there));
+  // This line may stand there for hours without a change.
+  final far = r.departure - now >= 5400;
   return (
-    '$line в ${clock(r.departure)}${track(s.current, leaving: true)}, ${until(r.departure, now)}',
+    '$line в ${clock(r.departure)}${track(s.current, leaving: true)}, ${far ? dayText(r.departure, now) : until(r.departure, now)}',
     '${shortName(r.ride.from.name)}, ${delayText(r.departureDelay, live: r.live)}. ${_first(there)}',
   );
 }

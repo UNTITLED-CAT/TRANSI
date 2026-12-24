@@ -50,6 +50,7 @@ dart test
 | `server/fetch_closed.py` | Находит в OpenStreetMap трамвайные пути и остановки, закрытые на ремонт: в данных Overture их нет |
 | `server/build_times.py` | Собирает расписание и линии пути квадратами, чтобы соседние города были видны вместе |
 | `server/build_squares.py` | Собирает карту улиц квадратами, части которых приложение загружает по одной |
+| `server/build_news.py` | Раз в час выбирает из ленты опозданий сообщения о ремонтах и закрытиях, нужен `gtfs-realtime-bindings` |
 | `server/publish_map.py` | Кладёт готовые квадраты в выпуск `map` на GitHub |
 | `server/build_streets.py` | Собирает карту улиц из открытых данных Overture Maps, нужен Python с `pyarrow` и `shapely` 2 |
 

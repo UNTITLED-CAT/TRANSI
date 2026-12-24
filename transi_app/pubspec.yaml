@@ -1,12 +1,14 @@
 name: transi
 description: Public transport on the phone, with an offline timetable.
 publish_to: 'none'
-version: 0.13.0+13
+version: 0.14.0+14
 
 environment:
   sdk: ^3.14.4
 
 dependencies:
+  awake:
+    path: awake
   connectivity_plus: ^7.3.2
   crypto: ^3.0.6
   flutter:

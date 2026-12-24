@@ -67,6 +67,7 @@ void main() {
     await s.tap('Карта и транспорт');
     await s.shot('73-map-settings');
     expect(find.text('Как было'), findsNothing);
+    await s.tap('Подробно');
     await tester.drag(find.byType(Slider).first, const Offset(-300, 0));
     await s.settle();
     expect(s.model.store.vehicles.length, .25);

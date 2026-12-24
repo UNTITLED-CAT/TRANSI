@@ -214,6 +214,15 @@ class Follower {
     return journey != null && key(journey) == key(other.journey);
   }
 
+  /// Until when nothing has to be watched: null close to the start and on the way. In between a look
+  /// every few hours takes in what has changed, and one after midnight, when tomorrow is today.
+  int? restUntil(TrackStatus s, int now) {
+    final start = s.journey.departure;
+    if (s.stage != Stage.before || start - now < 5400) return null;
+    final midnight = now - (now + localOffset(now)) % 86400 + 86400 + 30;
+    return [start - 4500, now + 3 * 3600, midnight].reduce(math.min);
+  }
+
   /// Seconds until the next look: often near a change, seldom long before the start.
   int pause(TrackStatus s, int now) {
     if (s.stage == Stage.before && s.rides.isNotEmpty && s.rides.first.departure - now > 1800) return 180;

@@ -7,6 +7,7 @@ import '../../logic/clock.dart';
 import '../../logic/data.dart';
 import '../../logic/follower.dart';
 import '../../logic/words.dart';
+import '../news_box.dart';
 import '../parts.dart';
 import '../shell.dart';
 import '../theme.dart';
@@ -136,6 +137,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
             style: small.copyWith(fontSize: 14.5),
           ),
         const SizedBox(height: 12),
+        if (f.book == null) NewsBox(m.newsOn(s.journey.rides)),
         if (s.broken) ..._ways(f, s, following) else ..._ribbon(f, s),
         if (!s.broken && s.faster != null) ...[
           const SizedBox(height: 14),

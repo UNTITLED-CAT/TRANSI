@@ -7,11 +7,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- A new version of this app, after the user has asked for it. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
     <application
         android:label="Transi"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:dataExtractionRules="@xml/extraction"
+        android:fullBackupContent="@xml/backup">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -37,6 +41,15 @@
         <meta-data
             android:name="app.transi.notification_icon"
             android:resource="@drawable/ic_notification"/>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/updates"/>
+        </provider>
         <!-- Follows a journey while the app is closed. The class name belongs to the package. -->
         <service
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"

@@ -86,7 +86,7 @@ class MapPanel extends StatelessWidget {
                   shape: const StadiumBorder(side: BorderSide(color: Color(0xFFC9D5D7))),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    onTap: () => shell.pick(StationView(p)),
+                    onTap: () => p.isPoint ? shell.plan(null, p) : shell.pick(StationView(p)),
                     child: Container(
                       constraints: const BoxConstraints(minHeight: _chip),
                       padding: const EdgeInsets.fromLTRB(11, 0, 15, 0),
@@ -97,7 +97,7 @@ class MapPanel extends StatelessWidget {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              shortName(p.name),
+                              m.titleOf(p),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontWeight: FontWeight.w500),

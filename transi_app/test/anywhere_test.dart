@@ -182,7 +182,7 @@ void main() {
   });
 
   testWidgets('who saves data asks seldom, who does not gets new delays', (tester) async {
-    for (final (mode, times) in [(LiveMode.saving, 1), (LiveMode.full, 4)]) {
+    for (final (mode, times) in [(LiveMode.saving, 1), (LiveMode.full, 2)]) {
       final (p, town) = await open(tester, mode: mode);
       go(tester, Town.lat, Town.lon, 14.5);
       await p.settle();
@@ -191,7 +191,7 @@ void main() {
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(seconds: 10));
       }
-      expect(town.count('/map/trips'), closeTo(times, mode == LiveMode.full ? 1 : 0), reason: mode.name);
+      expect(town.count('/map/trips'), times, reason: mode.name);
       expect(town.count('/map/stops'), lessThanOrEqualTo(4));
       expect(p.scene.shown.first.strip.first.dx, greaterThan(before.dx));
       await p.close();

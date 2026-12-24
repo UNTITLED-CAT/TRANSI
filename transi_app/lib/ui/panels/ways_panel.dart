@@ -129,9 +129,9 @@ class _WaysPanelState extends State<WaysPanel> {
       _free = null;
     });
     if (ways == null || !m.isInside(from, to)) return;
-    // What the filters cost. A stop on the way is a wish, not a filter that could be dropped.
-    if (stale() || _arrive || q.filters.copyWith(via: () => null).count == 0) return;
-    final free = await m.search(q.copyWith(filters: q.filters.cleared(keepVia: true)));
+    // What the filters cost.
+    if (stale() || _arrive || q.filters.count == 0) return;
+    final free = await m.search(q.copyWith(filters: q.filters.cleared()));
     if (stale() || free.isEmpty) return;
     int soonest(List<Journey> all) => all.fold(1 << 40, (a, w) => w.arrival < a ? w.arrival : a);
     if (ways.isEmpty || soonest(free) <= soonest(ways) - 180) {
@@ -273,8 +273,8 @@ class _WaysPanelState extends State<WaysPanel> {
         ),
         const SizedBox(height: 4),
         _FromTo(
-          from: from == null ? 'Моё место' : shortName(from.name),
-          to: to == null ? null : shortName(to.name),
+          from: from == null ? 'Моё место' : m.titleOf(from),
+          to: to == null ? null : m.titleOf(to),
           onFrom: () => _pick(goal: false),
           onTo: () => _pick(goal: true),
           onSwap: to == null ? null : _swap,
@@ -322,16 +322,25 @@ class _WaysPanelState extends State<WaysPanel> {
         ),
       ),
     );
+    bool isElse(PlaceRef p) => _from == null || m.named(p) != m.named(_from!);
+    final stars = m.store.stations.where(isElse);
+    final recent = m.store.recent.where((p) => isElse(p) && !m.isStarred(p)).take(5);
     return [
-      if (m.store.recent.isNotEmpty) ...[
+      if (stars.isNotEmpty) ...[
+        Text('Избранное', style: title),
+        for (final p in stars)
+          row(Icons.star_border, m.titleOf(p), p.label == null ? null : shortName(p.name), () => _goTo(_from, p)),
+        const SizedBox(height: 14),
+      ],
+      if (recent.isNotEmpty) ...[
         Text('Недавние места', style: title),
-        for (final p in m.store.recent.take(5)) row(Icons.history, shortName(p.name), null, () => _goTo(_from, p)),
+        for (final p in recent) row(Icons.history, shortName(p.name), null, () => _goTo(_from, p)),
         const SizedBox(height: 14),
       ],
       if (m.store.trips.isNotEmpty) ...[
         Text('Мои поездки', style: title),
         for (final t in m.tripsFromHere)
-          row(Icons.star_border, shortName(t.to.name), 'от ${shortName(t.from.name)}', () => _goTo(t.from, t.to)),
+          row(Icons.star_border, m.titleOf(t.to), 'от ${m.titleOf(t.from)}', () => _goTo(t.from, t.to)),
         const SizedBox(height: 14),
       ],
       if (m.store.chains.isNotEmpty) ...[
@@ -401,8 +410,7 @@ class _WaysPanelState extends State<WaysPanel> {
       else ...[
         if (_far.isNotEmpty) ...[
           Text(
-            'Это дальше вашего региона, поэтому варианты найдены ещё и через интернет.'
-            '${m.filters.via == null ? '' : ' Фильтр «через остановку» здесь не действует.'}',
+            'Это дальше вашего региона, поэтому варианты найдены ещё и через интернет.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 10),
@@ -532,14 +540,11 @@ class _Price extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = ModelScope.of(context), f = filters.copyWith(via: () => null);
+    final m = ModelScope.of(context), f = filters;
     final best = ways.fold<int?>(null, (a, w) => a == null || w.arrival < a ? w.arrival : a);
     final ticket = f.count == 1 && f.deutschlandticket;
     final lines = free.rides.map((r) => r.line).join(', затем ');
-    final show = TextButton(
-      onPressed: () => m.setFilters(filters.cleared(keepVia: true)),
-      child: const Text('Показать'),
-    );
+    final show = TextButton(onPressed: () => m.setFilters(filters.cleared()), child: const Text('Показать'));
     // With large type the button would leave no room for the words.
     final large = MediaQuery.textScalerOf(context).scale(1) > 1.4;
     Widget sided(Widget words) => large

@@ -86,14 +86,14 @@ void main() {
     await s.tap('Все');
     expect(line('2'), findsAtLeastNWidgets(2));
 
-    await s.tap(find.byTooltip('Добавить в мои станции'));
+    await s.tap(find.byTooltip('Добавить в избранное'));
     expect(s.model.store.stations, [ebert]);
     await s.swipeBack();
     expect(find.byType(StationPanel), findsNothing);
     await s.shot('05-map-star');
     // The same from the map itself.
     await s.tap(find.descendant(of: find.byType(StopsLayer), matching: find.text('Ebertstraße')));
-    await s.tap(find.byTooltip('Убрать из моих станций'));
+    await s.tap(find.byTooltip('Убрать из избранного'));
     expect(s.model.store.stations, isEmpty);
     await s.close();
   });
@@ -274,7 +274,7 @@ void main() {
     await s.section('Поездки');
     await s.shot('11-trips');
     expect(find.text('Мои поездки'), findsOneWidget);
-    expect(find.text('Мои станции'), findsOneWidget);
+    expect(find.text('Избранное'), findsOneWidget);
     // The next ride of every trip.
     expect(find.descendant(of: find.byType(HomePanel), matching: find.byType(LineChip)), findsAtLeastNWidgets(4));
     await s.tap(find.descendant(of: find.byType(HomePanel), matching: find.text('Stuttgart Hbf')));

@@ -93,9 +93,11 @@ class _PickerPageState extends State<PickerPage> {
     final m = ModelScope.of(context), typed = _text.text.trim().isNotEmpty;
     final known = {
       ...m.store.recent,
-      ...m.store.stations,
       for (final t in m.store.trips) ...[t.from, t.to],
-    };
+    }.where((p) => !m.isStarred(p));
+    // The traveller's own names count while typing too.
+    final letters = _text.text.trim().toLowerCase();
+    final stars = m.store.stations.where((p) => !typed || m.titleOf(p).toLowerCase().startsWith(letters));
     return Scaffold(
       appBar: AppBar(
         title: Padding(
@@ -136,6 +138,9 @@ class _PickerPageState extends State<PickerPage> {
       ),
       body: ListView(
         children: [
+          if (typed)
+            for (final p in stars)
+              if (p.label != null || p.isPoint) _star(m, p),
           if (!typed) ...[
             if (widget.here)
               ListTile(
@@ -145,6 +150,7 @@ class _PickerPageState extends State<PickerPage> {
                 title: const Text('Моё место'),
                 onTap: _locating ? null : _here,
               ),
+            for (final p in stars) _star(m, p),
             for (final p in known)
               ListTile(
                 leading: const Icon(Icons.history, color: Hue.soft),
@@ -170,6 +176,13 @@ class _PickerPageState extends State<PickerPage> {
       ),
     );
   }
+
+  Widget _star(AppModel m, PlaceRef p) => ListTile(
+    leading: const Icon(Icons.star, color: Hue.accent),
+    title: Text(p.label ?? p.name),
+    subtitle: p.label == null ? null : Text(p.name, style: Theme.of(context).textTheme.bodySmall),
+    onTap: () => _choose(p),
+  );
 
   /// Stops of the whole country, below those of the region.
   List<Widget> _beyond(AppModel m) {

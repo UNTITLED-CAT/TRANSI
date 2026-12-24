@@ -38,6 +38,26 @@ class _Running extends FollowService {
 void main() {
   setUpAll(loadFonts);
   final table = Phone.data.table, engine = Engine(Phone.data);
+
+  test('long before a journey the phone may sleep, close to it not', () {
+    final way = engine
+        .search(Query(usualTrips.first.from, usualTrips.first.to, localTime(2026, 12, 29, 8), const Filters()))
+        .first;
+    final f = Follower(
+      table,
+      PlaceIndex(table),
+      Online(get: (_) async => null),
+      Followed(way, usualTrips.first.from, usualTrips.first.to, const Filters()),
+    );
+    final start = f.check(localTime(2026, 12, 28, 20))!.journey.departure;
+    int? rest(int now) => f.restUntil(f.check(now)!, now);
+    // Every three hours, once after midnight, and in time before the start.
+    expect(rest(localTime(2026, 12, 28, 17)), localTime(2026, 12, 28, 20));
+    expect(rest(localTime(2026, 12, 28, 22)), localTime(2026, 12, 29, 0) + 30);
+    expect(rest(localTime(2026, 12, 29, 4)), start - 4500);
+    expect(rest(start - 5000), isNull);
+    expect(rest(start + 60), isNull);
+  });
   const from = PlaceRef('Karlsruhe Mühlburger Tor', 49.0107, 8.3831), to = PlaceRef('Stuttgart Hbf', 48.785, 9.18292);
   const ebert = PlaceRef('Karlsruhe Ebertstraße', 48.99455, 8.39507);
   const near = PlaceRef('Моё место', 48.9932, 8.3930);

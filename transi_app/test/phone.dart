@@ -17,6 +17,7 @@ import 'package:transi/logic/online.dart';
 import 'package:transi/logic/packs.dart';
 import 'package:transi/logic/service.dart';
 import 'package:transi/logic/squares.dart';
+import 'package:transi/logic/updates.dart';
 import 'package:transi/main.dart';
 import 'package:transi/ui/street_layer.dart';
 import 'package:transi/ui/vehicles.dart';
@@ -79,6 +80,7 @@ class Phone {
     CellStore Function(Directory dir, String source)? cells,
     Future<void> Function()? reopen,
     bool beyond = false,
+    Updates Function(Directory dir)? updates,
   }) async {
     clock.now = () => time + tester.binding.clock.now().difference(_start).inSeconds;
     clock.exactNow = () => time + tester.binding.clock.now().difference(_start).inMilliseconds / 1000;
@@ -136,6 +138,7 @@ class Phone {
             squares: squares?.call(Directory('${dir.path}/map'), Phone.streets),
             beyond: beyond ? Beyond(net, Directory('${dir.path}/stops')) : null,
             reopen: reopen,
+            updates: updates?.call(dir),
           )
           ..region = live
           ..here = here;

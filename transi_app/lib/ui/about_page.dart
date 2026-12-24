@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../logic/system.dart';
+import '../logic/updates.dart';
 import '../logic/words.dart';
 import 'data_page.dart';
 import 'parts.dart';
+import 'update_sheet.dart';
 
 /// What the timetable covers, and whose data it is.
 class AboutPage extends StatelessWidget {
@@ -17,6 +22,8 @@ class AboutPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
+          const _Version(),
+          const Divider(height: 28),
           Text('Расписание на телефоне', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
           Text('${m.info.name} с окрестностями, с ${dayText(first, 0)} по ${dayText(last - 3600, 0)}.'),
@@ -36,6 +43,9 @@ class AboutPage extends StatelessWidget {
             'Карта и линии пути: © OpenStreetMap contributors, Overture Maps Foundation, ODbL.\n'
             'Улицы там, где нет своей карты: OpenFreeMap © OpenMapTiles.',
           ),
+          const _Link('Источники Transitous', 'https://transitous.org/sources/'),
+          const _Link('Карта: OpenStreetMap', 'https://www.openstreetmap.org/copyright'),
+          const _Link('Код приложения, GPL-3.0', 'https://github.com/UNTITLED-CAT/TRANSI'),
           const SizedBox(height: 10),
           Text('Место транспорта на карте рассчитано по расписанию и опозданию, это не GPS.', style: small),
           const SizedBox(height: 10),
@@ -47,4 +57,48 @@ class AboutPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Which version this is, and whether there is a newer one.
+class _Version extends StatefulWidget {
+  const _Version();
+
+  @override
+  State<_Version> createState() => _VersionState();
+}
+
+class _VersionState extends State<_Version> {
+  String? _said;
+
+  Future<void> _check() async {
+    setState(() => _said = 'Проверяю');
+    final m = ModelScope.read(context), answered = await m.checkUpdate(asked: true);
+    if (!mounted) return;
+    setState(() => _said = answered ? (m.updates.next == null ? 'Новее пока нет' : null) : 'GitHub не ответил');
+    if (m.updates.next != null) await UpdateSheet.open(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: const Text('Версия $appVersion'),
+    subtitle: _said == null ? null : Text(_said!),
+    trailing: TextButton(onPressed: _check, child: const Text('Проверить обновление')),
+  );
+}
+
+class _Link extends StatelessWidget {
+  const _Link(this.name, this.address);
+
+  final String name, address;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    dense: true,
+    contentPadding: EdgeInsets.zero,
+    title: Text(name, style: const TextStyle(fontSize: 15)),
+    subtitle: Text(address.replaceFirst('https://', '')),
+    trailing: const Icon(Icons.open_in_new, size: 19),
+    onTap: () => unawaited(const System().open(address)),
+  );
 }

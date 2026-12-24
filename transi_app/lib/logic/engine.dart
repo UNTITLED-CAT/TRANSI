@@ -45,7 +45,7 @@ class Engine {
 
   List<Journey> search(Query q) {
     final from = q.arrive ? q.time - 8 * 3600 : q.time;
-    final options = q.filters.options, via = q.filters.via;
+    final options = q.filters.options;
     final a = q.from.endpoint(index), b = q.to.endpoint(index);
     final router = Router(
       Network.build(_table, from, q.time + (q.arrive ? 0 : 12 * 3600), live: _fresh(q.time)),
@@ -54,9 +54,7 @@ class Engine {
     if (q.arrive) return router.searchArriving(a, b, q.time);
     // Late at night the next departure may be hours away.
     for (final window in const [3600, 3 * 3600, 8 * 3600]) {
-      final ways = via == null
-          ? router.search(a, b, q.time, q.time + window)
-          : router.searchVia(a, [(via.endpoint(index), 0)], b, q.time, q.time + window);
+      final ways = router.search(a, b, q.time, q.time + window);
       if (ways.isNotEmpty) return ways;
     }
     return const [];
@@ -64,8 +62,7 @@ class Engine {
 
   /// The next departures of each saved trip, up to [_each], none when there is none for hours.
   List<List<Journey>> next(List<SavedTrip> trips, List<int> from, Filters filters) => [
-    for (final (i, t) in trips.indexed)
-      _soonest(search(Query(t.from, t.to, from[i], filters.copyWith(via: () => null)))),
+    for (final (i, t) in trips.indexed) _soonest(search(Query(t.from, t.to, from[i], filters))),
   ];
 
   static const _each = 3;

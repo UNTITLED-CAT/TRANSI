@@ -16,11 +16,13 @@ import 'data.dart';
 import 'engine.dart';
 import 'book_file.dart';
 import 'follower.dart';
+import 'news.dart';
 import 'online.dart';
 import 'packs.dart';
 import 'service.dart';
 import 'settings.dart';
 import 'squares.dart';
+import 'updates.dart';
 import 'usage.dart';
 import 'words.dart';
 
@@ -41,8 +43,11 @@ class AppModel extends ChangeNotifier {
     this.base,
     List<CellBytes> joined = const [],
     this.reopen,
-  }) : index = PlaceIndex(data.table),
-       _usage = Usage.ofApp(store.file.parent) {
+    Updates? updates,
+  }) : updates = updates ?? Updates.of(store.file.parent),
+       index = PlaceIndex(data.table),
+       _usage = Usage.ofApp(store.file.parent),
+       news = News.of(store.file.parent) {
     for (final c in joined) {
       _joined[c.at] = c;
     }
@@ -115,6 +120,8 @@ class AppModel extends ChangeNotifier {
     }
     unawaited(locateMe(quietly: true));
     unawaited(_checkData());
+    unawaited(_checkNews());
+    unawaited(checkUpdate());
     // The trips that are made often start with everything at hand.
     unawaited(
       reachPlaces([
@@ -225,6 +232,57 @@ class AppModel extends ChangeNotifier {
     if (wifi || size < 2 << 20) await install(next);
   }
 
+  /// Newer versions of the app.
+  final Updates updates;
+
+  /// The version that the first screen tells of.
+  Release? get newVersion => updates.next?.version == store.updateLater ? null : updates.next;
+
+  /// Once a day, a few hundred bytes. [asked]: the traveller wants to know now. False without an answer.
+  Future<bool> checkUpdate({bool asked = false}) async {
+    if (!asked && (liveMode == LiveMode.timetable || now() - store.updateChecked < 86400)) return true;
+    if (!await updates.check() || _gone) return false;
+    store.updateChecked = now();
+    _keep();
+    return true;
+  }
+
+  Future<void> installUpdate() => updates.install(
+    onChange: () {
+      if (!_gone) notifyListeners();
+    },
+  );
+
+  void putOffUpdate() {
+    store.updateLater = updates.next?.version;
+    _keep();
+  }
+
+  /// Works and closures.
+  final News news;
+  int _newsAsked = 0;
+
+  /// Once an hour, 15 KB.
+  Future<void> _checkNews() async {
+    if (liveMode == LiveMode.timetable || now() - _newsAsked < 3600) return;
+    _newsAsked = now();
+    final body = await packs.fetch(News.name);
+    if (body != null && news.take(body) && !_gone) notifyListeners();
+  }
+
+  /// What is written about a station for today and the week to come.
+  List<WorkNotice> newsAt(PlaceRef place) {
+    final today = dayOf(now());
+    return news.at(table, place.stops(index), today, today + 7);
+  }
+
+  /// What is written about the rides of a journey on their days.
+  List<WorkNotice> newsOn(Iterable<Ride> rides) => {
+    for (final r in rides)
+      // Trips that came from the internet have no place in the timetable.
+      if (r.run >= 0) ...news.on(table, table.patternOf(r.run), r.board, r.alight, dayOf(r.from.departure)),
+  }.toList();
+
   Future<List<RegionInfo>?> askCatalog() async {
     final found = await packs.catalog();
     if (found != null) {
@@ -270,6 +328,7 @@ class AppModel extends ChangeNotifier {
     _regionTimer?.cancel();
     _regionTimer = Timer(Duration(seconds: store.live.every(wifi: wifi)), () {
       unawaited(refreshRegion());
+      unawaited(_checkNews());
       _nextRegion();
     });
   }
@@ -744,7 +803,30 @@ class AppModel extends ChangeNotifier {
   PlaceRef named(PlaceRef p) => _named[p] ??= p.now(index);
   final _named = <PlaceRef, PlaceRef>{};
 
-  bool isStarred(PlaceRef p) => store.stations.any((x) => named(x) == named(p));
+  bool isStarred(PlaceRef p) => _star(p) != null;
+
+  PlaceRef? _star(PlaceRef p) => store.stations.where((x) => x == p || named(x) == named(p)).firstOrNull;
+
+  /// What the traveller calls a place, or else its short name.
+  String titleOf(PlaceRef p) => labelOf(p) ?? shortName(p.name);
+
+  String? labelOf(PlaceRef p) => _star(p)?.label;
+
+  /// Gives a place with a star another name. An empty one takes it away again.
+  void callPlace(PlaceRef p, String label) {
+    final old = _star(p);
+    if (old == null || old.isPoint && label.isEmpty) return;
+    final next = old.called(label);
+    store
+      ..stations = [for (final x in store.stations) identical(x, old) ? next : x]
+      // A point has no other name, so it changes wherever it is kept.
+      ..recent = [for (final x in store.recent) old.isPoint && x == old ? next : x]
+      ..trips = [
+        for (final t in store.trips)
+          old.isPoint ? SavedTrip(t.from == old ? next : t.from, t.to == old ? next : t.to) : t,
+      ];
+    _keep();
+  }
 
   void toggleStar(PlaceRef p) {
     store.stations = isStarred(p)

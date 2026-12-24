@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trips, stars and settings. The rest is fetched again, and more than 25 MB would not be kept at all. -->
+<full-backup-content>
+    <include domain="file" path="state.json"/>
+</full-backup-content>

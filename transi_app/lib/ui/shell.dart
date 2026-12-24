@@ -623,7 +623,8 @@ class ShellState extends State<Shell> {
               resting: () => _top.view is MapView,
               onStop: (p) {
                 if (top.view case StationView(:final place) when place == p) return;
-                pick(StationView(p));
+                // A point of the traveller's own is no stop: one can only go there.
+                p.isPoint ? plan(null, p) : pick(StationView(p));
               },
               onVehicle: (r) {
                 if (top.view case RunView(:final run) || FarRunView(run: final run?) when run == r) return;

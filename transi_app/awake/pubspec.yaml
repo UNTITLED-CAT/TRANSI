@@ -1,0 +1,19 @@
+name: awake
+description: Keeps the phone awake while a journey is under way, and wakes it before one.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.8.0
+  flutter: ">=3.30.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: app.transi.awake
+        pluginClass: AwakePlugin

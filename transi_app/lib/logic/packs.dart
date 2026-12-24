@@ -293,12 +293,12 @@ class Packs {
     _sweep();
   }
 
-  static Future<Uint8List?> download(String name, {void Function(int bytes)? progress}) async {
+  static Future<Uint8List?> download(String name, {void Function(int bytes)? progress, String from = source}) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10)
       ..userAgent = Online.agent;
     try {
-      final request = await client.getUrl(Uri.parse('$source$name'));
+      final request = await client.getUrl(Uri.parse('$from$name'));
       final response = await request.close().timeout(const Duration(seconds: 20));
       if (response.statusCode != 200) return null;
       final body = BytesBuilder(copy: false);

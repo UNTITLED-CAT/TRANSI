@@ -6,6 +6,7 @@ import 'package:transit_core/transit_core.dart';
 import '../../logic/clock.dart';
 import '../../logic/data.dart';
 import '../../logic/words.dart';
+import '../news_box.dart';
 import '../parts.dart';
 import '../shell.dart';
 import '../theme.dart';
@@ -159,6 +160,7 @@ class _RunPanelState extends State<RunPanel> {
           more: [if (number != null) 'поезд $number', if (p.line.operator.isNotEmpty) p.line.operator].join(', '),
         ),
         const SizedBox(height: 12),
+        NewsBox(m.newsOn([Ride.of(m.table, run, board, alight ?? last)])),
         if (hidden > 0)
           Align(
             alignment: Alignment.centerLeft,

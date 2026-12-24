@@ -7,6 +7,8 @@ import '../../logic/boards.dart';
 import '../../logic/clock.dart';
 import '../../logic/data.dart';
 import '../../logic/words.dart';
+import '../naming.dart';
+import '../news_box.dart';
 import '../parts.dart';
 import '../shell.dart';
 import '../theme.dart';
@@ -99,6 +101,11 @@ class _StationPanelState extends State<StationPanel> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(shortName(place.name), style: Theme.of(context).textTheme.headlineSmall),
+                  if (m.labelOf(place) case final label?)
+                    Text(
+                      label,
+                      style: const TextStyle(color: Hue.accent, fontWeight: FontWeight.w600),
+                    ),
                   Text(
                     '${walk == null ? '' : 'идти ${minutes(walk + 59)}, '}сейчас ${clock(now())}',
                     style: small.copyWith(fontSize: 14.5),
@@ -107,9 +114,19 @@ class _StationPanelState extends State<StationPanel> {
               ),
             ),
             IconButton(
-              tooltip: starred ? 'Убрать из моих станций' : 'Добавить в мои станции',
+              tooltip: starred ? 'Убрать из избранного' : 'Добавить в избранное',
               icon: Icon(starred ? Icons.star : Icons.star_border, color: Hue.accent),
-              onPressed: () => m.toggleStar(place),
+              onPressed: () {
+                m.toggleStar(place);
+                final messages = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+                if (starred) return;
+                messages.showSnackBar(
+                  SnackBar(
+                    content: const Text('Теперь в избранном'),
+                    action: SnackBarAction(label: 'Подписать', onPressed: () => unawaited(nameIt(this.context, place))),
+                  ),
+                );
+              },
             ),
           ],
         ),
@@ -126,6 +143,7 @@ class _StationPanelState extends State<StationPanel> {
           ],
         ),
         const SizedBox(height: 6),
+        NewsBox(m.newsAt(place)),
         if (closed != null) _Closed(closed, place),
         if (names.length > 1 && !_outside)
           SingleChildScrollView(

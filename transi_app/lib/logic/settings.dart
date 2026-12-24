@@ -203,8 +203,8 @@ class LiveSettings {
   const LiveSettings({
     this.onWifi = LiveMode.full,
     this.onMobile = LiveMode.saving,
-    this.everyOnWifi = 30,
-    this.everyOnMobile = 60,
+    this.everyOnWifi = 120,
+    this.everyOnMobile = 120,
     this.mapOnMobile = true,
   });
 
@@ -223,7 +223,7 @@ class LiveSettings {
   final LiveMode onWifi, onMobile;
 
   /// Seconds from one look at the delays of the city to the next. The source has new ones about
-  /// every 30 seconds.
+  /// every 30 seconds. A station and a journey that are open are asked for apart from that, more often.
   final int everyOnWifi, everyOnMobile;
 
   /// Whether more of the map is fetched over mobile data too. Never in [LiveMode.timetable].

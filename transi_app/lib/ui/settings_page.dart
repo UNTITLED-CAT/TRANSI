@@ -233,63 +233,82 @@ class _MapSettingsState extends State<_MapSettings> {
       onChanged: (on) => m.showLayer(l, on: on),
     );
     return _Page('Карта и транспорт', onUsual: look.toJson().isEmpty ? null : () => set(const VehicleLook()), [
-      _Preview(look),
-      _Scale(
-        'Длина полосы',
-        look.length,
-        .25,
-        2,
-        7,
-        (v) => '× ${_number(v)}',
-        (v, {required done}) => set(look.copyWith(length: v), done: done),
-      ),
-      _Scale(
-        'Не длиннее',
-        look.maxLength,
-        100,
-        1500,
-        14,
-        (v) => '${v.round()} м',
-        (v, {required done}) => set(look.copyWith(maxLength: v), done: done),
-      ),
-      _Scale(
-        'Толщина',
-        look.width,
-        2,
-        10,
-        8,
-        _number,
-        (v, {required done}) => set(look.copyWith(width: v), done: done),
-      ),
-      const SizedBox(height: 6),
-      Text(
-        'Полоса показывает, где транспорт может быть сейчас. Чем она длиннее, тем больше запас на неточность.',
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-      const SizedBox(height: 8),
-      _Switch(
-        'Встречные по разным сторонам пути',
-        'Иначе полосы идут по середине и накладываются',
-        on: look.sides,
-        onChanged: (on) => set(look.copyWith(sides: on)),
-      ),
-      const Divider(height: 28),
       layer(MapLayer.vehicles, 'Транспорт', 'Где он сейчас по расчёту, это не GPS'),
       layer(MapLayer.unsure, 'Транспорт без живых данных', 'Его полосы бледнее'),
       layer(MapLayer.buses, 'Автобусы', ''),
-      if (!hidden.contains(MapLayer.buses))
-        _Group(
-          'Автобусы видны',
-          Segments(
-            options: {13.0: 'Издалека', 14.0: 'Обычно', 15.0: 'Вблизи'},
-            value: look.busesFrom,
-            onChanged: (v) => set(look.copyWith(busesFrom: v)),
-          ),
-        ),
-      const SizedBox(height: 8),
       layer(MapLayer.streets, 'Улицы', ''),
+      _Details([
+        _Preview(look),
+        _Scale(
+          'Длина полосы',
+          look.length,
+          .25,
+          2,
+          7,
+          (v) => '× ${_number(v)}',
+          (v, {required done}) => set(look.copyWith(length: v), done: done),
+        ),
+        _Scale(
+          'Не длиннее',
+          look.maxLength,
+          100,
+          1500,
+          14,
+          (v) => '${v.round()} м',
+          (v, {required done}) => set(look.copyWith(maxLength: v), done: done),
+        ),
+        _Scale(
+          'Толщина',
+          look.width,
+          2,
+          10,
+          8,
+          _number,
+          (v, {required done}) => set(look.copyWith(width: v), done: done),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Полоса показывает, где транспорт может быть сейчас. Чем она длиннее, тем больше запас на неточность.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        _Switch(
+          'Встречные по разным сторонам пути',
+          'Иначе полосы идут по середине и накладываются',
+          on: look.sides,
+          onChanged: (on) => set(look.copyWith(sides: on)),
+        ),
+        if (!hidden.contains(MapLayer.buses))
+          _Group(
+            'Автобусы видны',
+            Segments(
+              options: {13.0: 'Издалека', 14.0: 'Обычно', 15.0: 'Вблизи'},
+              value: look.busesFrom,
+              onChanged: (v) => set(look.copyWith(busesFrom: v)),
+            ),
+          ),
+      ]),
     ]);
   }
+}
+
+/// What few people change stays out of the way until it is asked for.
+class _Details extends StatelessWidget {
+  const _Details(this.children);
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Theme(
+    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+    child: ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 12),
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      title: const Text('Подробно', style: TextStyle(fontWeight: FontWeight.w500)),
+      children: children,
+    ),
+  );
 }
 
 String _number(double v) =>
@@ -408,31 +427,33 @@ class _ExpressSettings extends StatelessWidget {
         ),
         hint: 'Север, юг, запад, восток.',
       ),
-      _Group(
-        'Показывать рейсы в ближайшие',
-        Segments(
-          options: const {15: '15 мин', 30: '30 мин', 60: '60 мин'},
-          value: look.within,
-          onChanged: (n) => m.setExpress(look.copyWith(within: n)),
+      _Details([
+        _Group(
+          'Показывать рейсы в ближайшие',
+          Segments(
+            options: const {15: '15 мин', 30: '30 мин', 60: '60 мин'},
+            value: look.within,
+            onChanged: (n) => m.setExpress(look.copyWith(within: n)),
+          ),
         ),
-      ),
-      _Group(
-        'Окна появляются',
-        Segments(
-          options: {11.0: 'Издалека', 12.0: 'Обычно', 14.0: 'Вблизи'},
-          value: look.from,
-          onChanged: (z) => m.setExpress(look.copyWith(from: z)),
+        _Group(
+          'Окна появляются',
+          Segments(
+            options: {11.0: 'Издалека', 12.0: 'Обычно', 14.0: 'Вблизи'},
+            value: look.from,
+            onChanged: (z) => m.setExpress(look.copyWith(from: z)),
+          ),
         ),
-      ),
-      _Group(
-        'Окон на экране, не больше',
-        Segments(
-          options: const {8: '8', 16: '16', 24: '24', 40: '40'},
-          value: look.most,
-          onChanged: (n) => m.setExpress(look.copyWith(most: n)),
+        _Group(
+          'Окон на экране, не больше',
+          Segments(
+            options: const {8: '8', 16: '16', 24: '24', 40: '40'},
+            value: look.most,
+            onChanged: (n) => m.setExpress(look.copyWith(most: n)),
+          ),
+          hint: 'Каждое окно ставится, только если ему хватает места.',
         ),
-        hint: 'Каждое окно ставится, только если ему хватает места.',
-      ),
+      ]),
     ]);
   }
 }
@@ -455,7 +476,9 @@ class _LivePage extends StatelessWidget {
             value: live.everyOnWifi,
             onChanged: (n) => m.setLive(live.copyWith(everyOnWifi: n)),
           ),
-          hint: 'Чаще 30 секунд нет смысла: сам источник не успевает обновиться.',
+          hint:
+              'Каждый раз до 4,3 МБ. Открытая станция и поездка, за которой вы следите, обновляются чаще, отдельно от '
+              'города.',
         ),
       if (live.onMobile == LiveMode.full)
         _Group(
