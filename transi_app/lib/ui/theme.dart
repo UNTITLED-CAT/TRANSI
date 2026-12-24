@@ -65,9 +65,10 @@ ThemeData transiTheme() {
   );
 }
 
-/// The operator's colour of a line, or one for its kind of transport.
-Color lineColor(Shapes shapes, String line, Mode mode) {
-  final own = shapes.colourOf(line);
+/// The operator's colour of a line, or one for its kind of transport. Who runs it matters where two
+/// cities on the map have lines of the same name.
+Color lineColor(Shapes shapes, String line, Mode mode, [String? operator]) {
+  final own = shapes.colourOf(line, operator: operator);
   return own != null ? Color(0xFF000000 | own) : farColor(null, mode);
 }
 

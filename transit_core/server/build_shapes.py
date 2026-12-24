@@ -57,9 +57,20 @@ def signed(out, n):
     out.append(n)
 
 
-def drawn(files):
-    """Lines of Transitous near their first stop, and the colours of the lines of the timetable."""
+def most(votes):
+    """The colour with most votes for each line, and how many those were."""
+    return {n: max(c.items(), key=lambda x: (x[1], x[0])) for n, c in sorted(votes.items()) if n}
+
+
+def drawn(files, pack):
+    """Lines of Transitous near their first stop, and the colours of the lines of the timetable: by
+    name, and by name and operator, because two cities can have an S1 each."""
     grid, seen, colours = defaultdict(list), set(), defaultdict(lambda: defaultdict(int))
+    own, serves = defaultdict(lambda: defaultdict(int)), defaultdict(set)
+    for (_, _, line), (name, operator) in zip(pack["patterns"], pack["lines"]):
+        for s in line:
+            y, x = pack["stops"][s]
+            serves[(round(y / .002), round(x / .003), name)].add(operator)
     for f in files:
         d = json.load(open(f))
         if not isinstance(d, list):
@@ -68,7 +79,11 @@ def drawn(files):
             name = re.sub(r"\s*\(.*", "", t["trips"][0].get("displayName") or "").strip()
             c = (t.get("routeColor") or "").lower()
             if re.fullmatch("[0-9a-f]{6}", c) and c not in ("000000", "ffffff"):
-                colours[name.replace(" ", "")][c] += 1
+                name = name.replace(" ", "")
+                colours[name][c] += 1
+                y, x = round(t["from"]["lat"] / .002), round(t["from"]["lon"] / .003)
+                for operator in set().union(*(serves.get((y + i, x + j, name), ()) for i in (-1, 0, 1) for j in (-1, 0, 1))):
+                    own[(name, operator)][c] += 1
             a, b = (t["from"]["lat"], t["from"]["lon"]), (t["to"]["lat"], t["to"]["lon"])
             wheels = t["mode"] in WHEELS
             key = (*(round(v, 5) for v in (*a, *b)), wheels)
@@ -80,7 +95,7 @@ def drawn(files):
                 grid[(round(a[0] / .002), round(a[1] / .003), wheels)].append((a, b, line, 0))
                 # The way back is a fair guess where no trip was seen in that direction.
                 grid[(round(b[0] / .002), round(b[1] / .003), wheels)].append((b, a, line[::-1], 25))
-    return grid, {n: max(c, key=c.get) for n, c in sorted(colours.items()) if n}
+    return grid, {n: c for n, (c, _) in most(colours).items()}, [[*n, *c] for n, c in most(own).items()]
 
 
 def nearest(grid, pa, pb, wheels):
@@ -145,14 +160,9 @@ def ways(pack, file, grid):
     return {pair: line for pair, (_, line) in found.items() if len(line) > 1}
 
 
-def main():
-    pack = json.load(open(sys.argv[1]))
-    stops = pack["stops"]
-    grid, names = drawn(sys.argv[4:])
-    found = ways(pack, sys.argv[3], grid)
-
+def write(path, stops, found, names, own):
     out = bytearray()
-    head = json.dumps({"format": 2, "grain": GRAIN, "colours": names}, separators=(",", ":")).encode()
+    head = json.dumps({"format": 2, "grain": GRAIN, "colours": names, "own": own}, separators=(",", ":")).encode()
     signed(out, len(head))
     out += head
     signed(out, len(found))
@@ -167,13 +177,20 @@ def main():
             signed(out, ny - y), signed(out, nx - x)
             y, x = ny, nx
     packed = gzip.compress(bytes(out), 9, mtime=0)
-    open(sys.argv[2], "wb").write(packed)
+    with open(path, "wb") as f:
+        f.write(packed)
+    print(len(found), "ways", len(names), "colours", f"{len(packed)/1e6:.2f} MB")
 
+
+def main():
+    pack = json.load(open(sys.argv[1]))
+    grid, names, own = drawn(sys.argv[4:], pack)
+    found = ways(pack, sys.argv[3], grid)
+    write(sys.argv[2], pack["stops"], found, names, own)
     kinds = defaultdict(set)
     for mode, _, line in pack["patterns"]:
         kinds[mode].update(zip(line, line[1:]))
     print({k: f"{sum(p in found for p in v)} of {len(v)}" for k, v in kinds.items()})
-    print(len(found), "ways", len(names), "colours", f"{len(packed)/1e6:.2f} MB")
 
 
 if __name__ == "__main__":

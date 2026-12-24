@@ -366,6 +366,10 @@ class Streets {
     final s = math.sin(lat * math.pi / 180);
     return (lon / 360 + .5, .5 - math.log((1 + s) / (1 - s)) / (4 * math.pi));
   }
+
+  /// Latitude and longitude of what [project] gave.
+  static (double, double) unproject(double x, double y) =>
+      ((2 * math.atan(math.exp((1 - 2 * y) * math.pi)) - math.pi / 2) * 180 / math.pi, (x - .5) * 360);
 }
 
 class _Reader {

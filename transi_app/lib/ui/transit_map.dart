@@ -129,6 +129,7 @@ class _TransitMapState extends State<TransitMap> {
   /// What is loaded: the part of the map, and the delays that were reckoned with.
   LatLngBounds? _loaded;
   LiveState? _loadedLive;
+  Timetable? _loadedTable;
 
   // Boards in the express mode.
   final _rows = <PlaceRef, List<BoardRow>>{};
@@ -200,7 +201,7 @@ class _TransitMapState extends State<TransitMap> {
     try {
       do {
         _again = false;
-        final m = ModelScope.read(context), b = _around(m.store.vehicles.keep), region = m.region;
+        final m = ModelScope.read(context), b = _around(m.store.vehicles.keep), region = m.region, table = m.table;
         final runs = await m.vehicles(b.south, b.west, b.north, b.east);
         if (!mounted) return;
         final own = widget.show.runs, live = widget.show.live, fresh = region.isFresh(now());
@@ -208,6 +209,7 @@ class _TransitMapState extends State<TransitMap> {
         scene.load(m.table, m.shapes, {...own, ...runs}, (r) => own.contains(r) ? live ?? others : others, exactNow());
         _loaded = b;
         _loadedLive = region;
+        _loadedTable = table;
         setState(() {});
       } while (_again);
     } finally {
@@ -231,13 +233,12 @@ class _TransitMapState extends State<TransitMap> {
   /// Loads at once what the map was moved to, and new delays.
   void _keepLoaded(AppModel m, MapCamera camera) {
     final seen = camera.visibleBounds, had = _loaded;
-    if (!m.store.hidden.contains(MapLayer.streets)) {
-      final (west, north) = Streets.project(seen.north, seen.west);
-      final (east, south) = Streets.project(seen.south, seen.east);
-      m.squares?.show(camera.zoom, west, north, east, south);
-    }
+    final (west, north) = Streets.project(seen.north, seen.west);
+    final (east, south) = Streets.project(seen.south, seen.east);
+    if (!m.store.hidden.contains(MapLayer.streets)) m.squares?.show(camera.zoom, west, north, east, south);
+    m.show(camera.zoom, west, north, east, south);
     if (had == null || _asking) return;
-    if (identical(m.region, _loadedLive) && had.containsBounds(seen)) return;
+    if (identical(m.region, _loadedLive) && identical(m.table, _loadedTable) && had.containsBounds(seen)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
   }
 
@@ -280,7 +281,7 @@ class _TransitMapState extends State<TransitMap> {
       }
     }
     for (final (run, a, b) in rides) {
-      final p = m.table.patternOf(run), color = lineColor(m.shapes, p.line.name, p.line.mode);
+      final p = m.table.patternOf(run), color = lineColor(m.shapes, p.line.name, p.line.mode, p.line.operator);
       if (camera.zoom < 11.5) continue;
       for (var i = a + 1; i < b; i++) {
         add(call(p, i), color: color);
@@ -523,7 +524,7 @@ class _TransitMapState extends State<TransitMap> {
         final p = m.table.patternOf(r);
         return Polyline(
           points: [for (final q in m.shapes.along(m.table, p, 0, p.length - 1)) toMap(q)],
-          color: Color.lerp(lineColor(m.shapes, p.line.name, p.line.mode), Colors.white, .6)!,
+          color: Color.lerp(lineColor(m.shapes, p.line.name, p.line.mode, p.line.operator), Colors.white, .6)!,
           strokeWidth: 4,
         );
       }(),
@@ -538,7 +539,7 @@ class _TransitMapState extends State<TransitMap> {
     for (final (line, way) in ways)
       Polyline(
         points: [for (final p in way) toMap(p)],
-        color: Color.alphaBlend(Colors.white30, lineColor(m.shapes, line.name, line.mode)),
+        color: Color.alphaBlend(Colors.white30, lineColor(m.shapes, line.name, line.mode, line.operator)),
         strokeWidth: 5,
         borderStrokeWidth: 1,
         borderColor: Colors.white,

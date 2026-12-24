@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
+import 'package:transit_core/transit_core.dart' show distance;
 
 import 'data.dart';
 import 'online.dart';
@@ -36,7 +37,18 @@ class PackFile {
 
 /// One region at one state of its data.
 class RegionInfo {
-  RegionInfo(this.id, this.name, this.prefixes, this.lat, this.lon, this.box, this.from, this.until, this.files);
+  RegionInfo(
+    this.id,
+    this.name,
+    this.prefixes,
+    this.lat,
+    this.lon,
+    this.radius,
+    this.box,
+    this.from,
+    this.until,
+    this.files,
+  );
 
   factory RegionInfo.fromJson(Map<String, dynamic> j) {
     final center = j['center'] as List<dynamic>, files = j['files'] as Map<String, dynamic>, id = j['id'] as String;
@@ -47,6 +59,7 @@ class RegionInfo {
       [for (final p in j['prefixes'] as List<dynamic>? ?? const []) p as String],
       (center[0] as num).toDouble(),
       (center[1] as num).toDouble(),
+      (j['radius'] as num? ?? 20).toDouble() * 1000,
       [for (final v in j['rail_box'] as List<dynamic>) (v as num).toDouble()],
       j['from'] as String,
       j['until'] as String,
@@ -59,6 +72,10 @@ class RegionInfo {
   /// How stops of the city begin, as "Karlsruhe". On the screen that is left out.
   final List<String> prefixes;
   final double lat, lon;
+
+  /// Metres around the middle in which the region has everything that stops there.
+  final double radius;
+  bool hasAll(double lat, double lon) => distance(lat, lon, this.lat, this.lon) < radius;
 
   /// South, west, north, east: in here the region has every train. Of the places farther away it
   /// knows only the trains that also come here.
@@ -80,6 +97,7 @@ class RegionInfo {
     'name': name,
     'prefixes': prefixes,
     'center': [lat, lon],
+    'radius': radius / 1000,
     'rail_box': box,
     'from': from,
     'until': until,

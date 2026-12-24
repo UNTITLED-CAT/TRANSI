@@ -1,14 +1,30 @@
 """The region that the other scripts work on: the environment variable REGION names it, regions.json
 describes it. A middle and a radius are enough, everything else follows from them. Karlsruhe was
-the first and has boxes of its own.
+the first and has boxes of its own. REGION can also be a square of the map, as 267-175: a tile of
+zoom 9, about 50 km a side, see build_times.py.
 
 Boxes are west, south, east, north, in degrees; only rail_box is south, west, north, east.
 """
-import json, math, os
+import json, math, os, re
 
 ID = os.environ.get("REGION", "karlsruhe")
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "regions.json"), encoding="utf-8") as f:
     ALL = json.load(f)
+
+
+def tile(x, y, zoom):
+    """West, south, east, north of a tile of the map."""
+    lon = lambda v: v / 2 ** zoom * 360 - 180
+    lat = lambda v: math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * v / 2 ** zoom))))
+    return lon(x), lat(y + 1), lon(x + 1), lat(y)
+
+
+TILE = tuple(map(int, ID.split("-"))) if re.fullmatch(r"\d+-\d+", ID) else None
+if TILE:
+    _w, _s, _e, _n = _own = tile(*TILE, 9)
+    _far = lambda by: [_w - by, _s - by, _e + by, _n + by]
+    ALL = {ID: {"name": ID, "center": [(_s + _n) / 2, (_w + _e) / 2], "radius_km": 28, "rail_box": [_s, _w, _n, _e],
+                "area": _own, "detail": [_own], "houses": _own, "rail_ways": _far(1), "bus_ways": _far(.2)}}
 if ID not in ALL:
     raise SystemExit(f"REGION is {ID}, but regions.json has only {', '.join(ALL)}")
 _own = ALL[ID]

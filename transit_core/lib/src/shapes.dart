@@ -5,11 +5,26 @@ import 'position.dart';
 import 'timetable.dart';
 
 /// The drawn way between stops and the colours of lines, made by server/build_shapes.py.
-/// It belongs to one pack: the numbers in it are stop numbers of that pack.
+/// It belongs to one timetable: the numbers in it are stop numbers of that timetable.
 class Shapes {
-  const Shapes.none() : _ways = const {}, _grain = 1, _colours = const {};
+  const Shapes.none() : _ways = const {}, _grain = 1, _colours = const {}, _own = const {};
 
-  Shapes._(this._ways, this._grain, this._colours);
+  Shapes._(this._ways, this._grain, this._colours, this._own);
+
+  /// The shapes for [Timetable.join]: [stops] are the new numbers that it gave.
+  factory Shapes.join(Shapes base, List<Shapes> more, List<Int32List> stops) {
+    final ways = {...base._ways}, colours = {...base._colours}, own = {...base._own};
+    // Whoever saw most trips of a line is at its home and knows its colour.
+    for (final (i, s) in more.indexed) {
+      if (s._grain != base._grain) throw const FormatException('Shapes of two kinds');
+      for (final MapEntry(key: (a, b), :value) in s._ways.entries) {
+        ways[(stops[i][a], stops[i][b])] ??= value;
+      }
+      s._colours.forEach((line, c) => colours[line] ??= c);
+      s._own.forEach((line, c) => own.update(line, (o) => c.trips > o.trips ? c : o, ifAbsent: () => c));
+    }
+    return Shapes._(ways, base._grain, colours, own);
+  }
 
   factory Shapes.read(Timetable table, Uint8List b) {
     var i = 0;
@@ -40,9 +55,18 @@ class Shapes {
       ways[(from, to)] = points;
     }
     if (i != b.length) throw const FormatException('The shapes have extra bytes at their end');
-    return Shapes._(ways, grain, {
+    final colours = {
       for (final e in (head['colours'] as Map<String, dynamic>).entries) e.key: int.parse(e.value as String, radix: 16),
-    });
+    };
+    final own = <(String, String), ({int colour, int trips})>{};
+    for (final l in table.lines) {
+      if (colours[_short(l.name)] case final c?) own[(_short(l.name), l.operator)] = (colour: c, trips: 0);
+    }
+    for (final e in head['own'] as List<dynamic>? ?? const []) {
+      final [String line, String operator, String colour, int trips] = e as List<dynamic>;
+      own[(line, operator)] = (colour: int.parse(colour, radix: 16), trips: trips);
+    }
+    return Shapes._(ways, grain, colours, own);
   }
 
   final Map<(int, int), Int32List> _ways;
@@ -51,8 +75,15 @@ class Shapes {
   final int _grain;
   final Map<String, int> _colours;
 
-  /// 0xRRGGBB as the operator uses it, or null when it is not known.
-  int? colourOf(String line) => _colours[line.replaceAll(' ', '')];
+  /// The same by line and operator: two cities can have an S1 each. With the number of trips that
+  /// were seen in this colour, 0 where only the name of the line is known.
+  final Map<(String, String), ({int colour, int trips})> _own;
+
+  static String _short(String line) => line.replaceAll(' ', '');
+
+  /// 0xRRGGBB as the operator uses it, or null when it is not known. Without the [operator] it
+  /// can be the colour of a line of the same name in another city.
+  int? colourOf(String line, {String? operator}) => _own[(_short(line), operator)]?.colour ?? _colours[_short(line)];
 
   /// The way from one stop to the next, or null when only a straight line is known. It starts and
   /// ends where the vehicle halts, on the track or street beside the stop.

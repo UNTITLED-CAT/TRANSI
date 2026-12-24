@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
 import 'package:transit_core/transit_core.dart';
 
+import 'cells.dart';
 import 'settings.dart';
 
 /// Timetable and route shapes of the region.
@@ -15,6 +16,14 @@ class RegionData {
   factory RegionData.parse(Uint8List pack, Uint8List shapes) {
     final table = Timetable.read(_unpack(pack));
     return RegionData(table, Shapes.read(table, _unpack(shapes)));
+  }
+
+  /// With the places around. Whatever has a number here keeps it.
+  RegionData join(List<CellBytes> cells) {
+    if (cells.isEmpty) return this;
+    final more = [for (final c in cells) RegionData.parse(c.pack, c.shapes)];
+    final (whole, stops) = Timetable.join(table, [for (final m in more) m.table]);
+    return RegionData(whole, Shapes.join(shapes, [for (final m in more) m.shapes], stops));
   }
 
   /// The street map, which only the screen needs. Unpacking takes longer than a frame.

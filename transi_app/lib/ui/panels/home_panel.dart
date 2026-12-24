@@ -64,6 +64,13 @@ class HomePanel extends StatelessWidget {
 /// Said of a trip that the timetable on the phone does not have.
 const farTrip = 'поиск через интернет';
 
+/// Whether only the internet can tell when this trip starts: the phone found nothing, and it has
+/// not everything that leaves there.
+bool _isFar(BuildContext context, SavedTrip trip, List<Journey> ways) {
+  final m = ModelScope.of(context);
+  return ways.isEmpty && !m.isInside(trip.from, trip.to) || !m.covers(trip.from, trip.to);
+}
+
 /// How the next departures of a trip are told: from the door when it is known how far the
 /// stop is, otherwise from the stop.
 ({int? go, int walk, List<Journey> ways}) _timing(BuildContext context, SavedTrip t, List<Journey>? next) {
@@ -99,10 +106,7 @@ class TripBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                if (ways.isNotEmpty) ...[
-                  LineChip(ways.first.rides.first.line, ways.first.rides.first.mode, size: 13),
-                  const SizedBox(width: 10),
-                ],
+                if (ways.isNotEmpty) ...[RideChip(ways.first.rides.first, size: 13), const SizedBox(width: 10)],
                 Expanded(
                   child: Text(
                     shortName(trip.to.name),
@@ -129,7 +133,10 @@ class TripBar extends StatelessWidget {
                     style: const TextStyle(color: Hue.accent),
                   )
                 else if (next.containsKey(trip))
-                  const Text('рейсов нет', style: TextStyle(color: Hue.soft)),
+                  Text(
+                    _isFar(context, trip, ways) ? 'через интернет' : 'рейсов нет',
+                    style: const TextStyle(color: Hue.soft),
+                  ),
               ],
             ),
           ),
@@ -199,7 +206,7 @@ class _NextTrip extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            if (!ModelScope.of(context).covers(trip.from, trip.to))
+            if ((next != null || !ModelScope.of(context).covers(trip.from, trip.to)) && _isFar(context, trip, ways))
               Text(farTrip, style: small)
             else if (next != null && ways.isEmpty)
               Text('в ближайшие часы рейсов нет', style: small)
@@ -211,11 +218,7 @@ class _NextTrip extends StatelessWidget {
                   for (final j in ways)
                     Row(
                       mainAxisSize: MainAxisSize.min,
-                      children: [
-                        LineChip(j.rides.first.line, j.rides.first.mode, size: 13),
-                        const SizedBox(width: 6),
-                        Text(clock(leavesAt(j))),
-                      ],
+                      children: [RideChip(j.rides.first, size: 13), const SizedBox(width: 6), Text(clock(leavesAt(j)))],
                     ),
                 ],
               ),
@@ -238,7 +241,8 @@ class _TripRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (:go, walk: _, :ways) = _timing(context, trip, next);
-    final small = Theme.of(context).textTheme.bodySmall;
+    final small = Theme.of(context).textTheme.bodySmall, known = ModelScope.of(context).covers(trip.from, trip.to);
+    final far = !known || next != null && _isFar(context, trip, ways);
     return InkWell(
       onTap: () => Shell.of(context).push(WaysView(trip.from, trip.to)),
       child: Container(
@@ -252,7 +256,7 @@ class _TripRow extends StatelessWidget {
                   ? null
                   : Align(
                       alignment: Alignment.centerLeft,
-                      child: FittedBox(child: LineChip(ways.first.rides.first.line, ways.first.rides.first.mode)),
+                      child: FittedBox(child: RideChip(ways.first.rides.first)),
                     ),
             ),
             Expanded(
@@ -262,7 +266,7 @@ class _TripRow extends StatelessWidget {
                   Text(shortName(trip.to.name), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
                   Text(
                     'от ${shortName(trip.from.name)}'
-                    '${ModelScope.of(context).covers(trip.from, trip.to) ? '' : ', $farTrip'}',
+                    '${far ? ', $farTrip' : ''}',
                     style: small,
                   ),
                 ],
@@ -280,7 +284,7 @@ class _TripRow extends StatelessWidget {
                   Text([for (final j in ways.take(2)) clock(leavesAt(j))].join(', '), style: small),
                 ],
               )
-            else if (next != null && ModelScope.of(context).covers(trip.from, trip.to))
+            else if (next != null && !far)
               Text('нет рейсов', style: small),
           ],
         ),

@@ -303,7 +303,7 @@ class BoardCard extends StatelessWidget {
       SizedBox(
         width: 34 * scale,
         height: 16 * scale,
-        child: LineBox(r.departure.line.name, r.departure.line.mode, size: 11.5 * scale),
+        child: LineBox(r.departure.line, size: 11.5 * scale),
       ),
       SizedBox(
         width: 18 * scale,

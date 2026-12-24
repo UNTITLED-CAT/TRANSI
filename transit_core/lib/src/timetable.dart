@@ -96,25 +96,7 @@ class Timetable {
     this._tripProfile,
     this._tripMask,
     this.tripIds,
-  ) {
-    _dayStart = [for (var i = 0; i < days; i++) serviceDayStart(firstDay.add(Duration(days: i)))];
-    firstTrip = Int32List(patterns.length + 1);
-    for (final p in _tripPattern) {
-      firstTrip[p + 1]++;
-    }
-    for (var p = 0; p < patterns.length; p++) {
-      firstTrip[p + 1] += firstTrip[p];
-    }
-    tripByIds = {for (var i = 0; i < tripIds.length; i++) tripIds[i]: i};
-    calls = List.generate(stopIds.length, (_) => <(int, int)>[]);
-    for (var p = 0; p < patterns.length; p++) {
-      final s = patterns[p].stops;
-      for (var i = 0; i < s.length; i++) {
-        calls[s[i]].add((p, i));
-      }
-    }
-    _buildFootpaths();
-  }
+  );
 
   /// Reads an unpacked (gunzipped) pack.
   factory Timetable.read(Uint8List bytes) {
@@ -174,6 +156,96 @@ class Timetable {
     );
   }
 
+  /// Puts more packs of the same source behind [base], such as those of the towns around. Trips and
+  /// stops of [base] keep their numbers, so whatever holds such a number can go on with the result.
+  /// With it come the numbers that the stops of each of [more] have now.
+  static (Timetable, List<Int32List>) join(Timetable base, List<Timetable> more) {
+    final names = [...base.stopNames], ids = [...base.stopIds];
+    final parent = [...base.stopParent], lat = [...base.lat], lon = [...base.lon];
+    final stopOf = {for (final (i, id) in ids.indexed) id: i};
+    var parents = parent.fold(0, math.max) + 1;
+    (String, int, String) key(Line l) => (l.name, l.type, l.operator);
+    final lines = [...base.lines], lineOf = {for (final l in base.lines) key(l): l};
+    final patterns = [...base.patterns], profiles = [...base._profiles], masks = [...base._masks];
+    final maskOf = {for (final (i, m) in masks.indexed) m: i};
+    final tp = [...base._tripPattern], ts = [...base._tripStart], tf = [...base._tripProfile], tm = [...base._tripMask];
+    final trips = [...base.tripIds], seen = {...base.tripIds}, moved = <Int32List>[];
+    for (final t in more) {
+      if (t.source != base.source) throw FormatException('Packs of two timetables: ${t.source}');
+      final later = t.firstDay.difference(base.firstDay).inDays, all = (1 << base.days) - 1;
+      // Stops, and which of them are one station.
+      final stops = Int32List(t.stopCount), station = <int, int>{};
+      for (var s = 0; s < t.stopCount; s++) {
+        if (stopOf[t.stopIds[s]] case final own?) station[t.stopParent[s]] = parent[own];
+      }
+      for (var s = 0; s < t.stopCount; s++) {
+        stops[s] = stopOf[t.stopIds[s]] ??= () {
+          names.add(t.stopNames[s]);
+          ids.add(t.stopIds[s]);
+          parent.add(station[t.stopParent[s]] ??= parents++);
+          lat.add(t.lat[s]);
+          lon.add(t.lon[s]);
+          return ids.length - 1;
+        }();
+      }
+      moved.add(stops);
+      final profileOf = <int, int>{};
+      for (var p = 0; p < t.patterns.length; p++) {
+        final old = t.patterns[p];
+        var used = false;
+        for (var i = t.firstTrip[p]; i < t.firstTrip[p + 1]; i++) {
+          final m = t._masks[t._tripMask[i]], mask = (later >= 0 ? m << later : m >> -later) & all;
+          if (mask == 0 || !seen.add(t.tripIds[i])) continue;
+          if (!used) {
+            used = true;
+            final line = lineOf[key(old.line)] ??= () {
+              lines.add(old.line);
+              return old.line;
+            }();
+            final there = Int32List.fromList([for (final s in old.stops) stops[s]]);
+            patterns.add(Pattern(line, old.headsign, there, old.flags, old.sequence));
+          }
+          tp.add(patterns.length - 1);
+          ts.add(t._tripStart[i]);
+          tf.add(
+            profileOf[t._tripProfile[i]] ??= () {
+              profiles.add(t._profiles[t._tripProfile[i]]);
+              return profiles.length - 1;
+            }(),
+          );
+          tm.add(
+            maskOf[mask] ??= () {
+              masks.add(mask);
+              return masks.length - 1;
+            }(),
+          );
+          trips.add(t.tripIds[i]);
+        }
+      }
+    }
+    final whole = Timetable._(
+      base.firstDay,
+      base.days,
+      base.source,
+      base.credit,
+      names,
+      ids,
+      Int32List.fromList(parent),
+      Float64List.fromList(lat),
+      Float64List.fromList(lon),
+      lines,
+      patterns,
+      profiles,
+      masks,
+      Int32List.fromList(tp),
+      Int32List.fromList(ts),
+      Int32List.fromList(tf),
+      Int32List.fromList(tm),
+      trips,
+    );
+    return (whole, moved);
+  }
+
   final DateTime firstDay;
   final int days;
   final String source, credit;
@@ -187,17 +259,38 @@ class Timetable {
   final Int32List _tripPattern, _tripStart, _tripProfile, _tripMask;
   final List<String> tripIds;
 
-  late final List<int> _dayStart;
+  late final List<int> _dayStart = [for (var i = 0; i < days; i++) serviceDayStart(firstDay.add(Duration(days: i)))];
 
   /// Trips of pattern p are firstTrip[p] up to firstTrip[p + 1].
-  late final Int32List firstTrip;
-  late final Map<String, int> tripByIds;
+  late final Int32List firstTrip = () {
+    final out = Int32List(patterns.length + 1);
+    for (final p in _tripPattern) {
+      out[p + 1]++;
+    }
+    for (var p = 0; p < patterns.length; p++) {
+      out[p + 1] += out[p];
+    }
+    return out;
+  }();
+  late final Map<String, int> tripByIds = {for (var i = 0; i < tripIds.length; i++) tripIds[i]: i};
 
   /// For each stop: the patterns that call there and the position in each.
-  late final List<List<(int, int)>> calls;
+  late final List<List<(int, int)>> calls = () {
+    final out = List.generate(stopIds.length, (_) => <(int, int)>[]);
+    for (var p = 0; p < patterns.length; p++) {
+      final s = patterns[p].stops;
+      for (var i = 0; i < s.length; i++) {
+        out[s[i]].add((p, i));
+      }
+    }
+    return out;
+  }();
 
   /// For each stop: other stops within walking distance and the seconds needed.
-  late final List<List<(int, int)>> footpaths;
+  late final List<List<(int, int)>> footpaths = _footpaths();
+
+  /// Works out at once what is otherwise worked out when it is first needed. That takes a moment.
+  void prepare() => (_dayStart, firstTrip, tripByIds, calls, footpaths, _railStops);
 
   int get stopCount => stopIds.length;
 
@@ -235,14 +328,14 @@ class Timetable {
 
   static const _walkRadius = 400.0;
 
-  void _buildFootpaths() {
+  List<List<(int, int)>> _footpaths() {
     const cell = 0.005; // about 550 m north to south and 365 m west to east
     final grid = <(int, int), List<int>>{};
     (int, int) key(int s) => ((lat[s] / cell).floor(), (lon[s] / cell).floor());
     for (var s = 0; s < stopCount; s++) {
       (grid[key(s)] ??= []).add(s);
     }
-    footpaths = List.generate(stopCount, (s) {
+    return List.generate(stopCount, (s) {
       final (y, x) = key(s);
       final out = <(int, int)>[];
       for (var dy = -1; dy <= 1; dy++) {

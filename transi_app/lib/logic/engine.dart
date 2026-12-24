@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:transit_core/transit_core.dart';
 
+import 'cells.dart';
 import 'data.dart';
 import 'online.dart';
 
@@ -26,8 +27,16 @@ class Query {
 class Engine {
   Engine(this.data) : index = PlaceIndex(data.table);
 
-  final RegionData data;
-  final PlaceIndex index;
+  RegionData data;
+  PlaceIndex index;
+
+  /// Puts more places behind those that are there.
+  void join(List<CellBytes> cells) {
+    data = data.join(cells);
+    _table.prepare();
+    index = PlaceIndex(_table);
+  }
+
   final _feed = RegionFeed();
   LiveState live = const LiveState.none();
 
@@ -124,16 +133,16 @@ class IsolateEngine extends EngineDoor {
     });
   }
 
-  static Future<IsolateEngine> start(Uint8List pack, Uint8List shapes) async {
+  static Future<IsolateEngine> start(Uint8List pack, Uint8List shapes, [List<CellBytes> cells = const []]) async {
     final ready = ReceivePort(), answers = ReceivePort();
-    final isolate = await Isolate.spawn(_run, (ready.sendPort, answers.sendPort, pack, shapes));
+    final isolate = await Isolate.spawn(_run, (ready.sendPort, answers.sendPort, pack, shapes, cells));
     final port = await ready.first as SendPort;
     return IsolateEngine._(isolate, port, answers);
   }
 
-  static void _run((SendPort, SendPort, Uint8List, Uint8List) start) {
-    final (ready, answers, pack, shapes) = start;
-    final engine = Engine(RegionData.parse(pack, shapes));
+  static void _run((SendPort, SendPort, Uint8List, Uint8List, List<CellBytes>) start) {
+    final (ready, answers, pack, shapes, cells) = start;
+    final engine = Engine(RegionData.parse(pack, shapes).join(cells));
     final inbox = ReceivePort();
     ready.send(inbox.sendPort);
     inbox.listen((m) async {

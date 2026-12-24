@@ -19,10 +19,11 @@ class ModelScope extends InheritedNotifier<AppModel> {
 
 /// The number of a line on its colour.
 class LineChip extends StatelessWidget {
-  const LineChip(this.line, this.mode, {this.size = 14, this.color, super.key});
+  const LineChip(this.line, this.mode, {this.operator, this.size = 14, this.color, super.key});
 
   final String line;
   final Mode mode;
+  final String? operator;
   final double size;
 
   /// Null: the colour of the line in the region.
@@ -30,7 +31,7 @@ class LineChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final back = color ?? lineColor(ModelScope.of(context).shapes, line, mode);
+    final back = color ?? lineColor(ModelScope.of(context).shapes, line, mode, operator);
     return Container(
       constraints: BoxConstraints(minWidth: size * 2.6),
       padding: EdgeInsets.symmetric(horizontal: size * .6, vertical: size * .25),
@@ -46,17 +47,28 @@ class LineChip extends StatelessWidget {
   }
 }
 
+/// The line of a ride that the phone found.
+class RideChip extends StatelessWidget {
+  const RideChip(this.ride, {this.size = 14, super.key});
+
+  final Ride ride;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) =>
+      LineChip(ride.line, ride.mode, operator: ModelScope.of(context).operatorOf(ride), size: size);
+}
+
 /// The number of a line in a box of a size that is given: long numbers get smaller letters.
 class LineBox extends StatelessWidget {
-  const LineBox(this.line, this.mode, {required this.size, super.key});
+  const LineBox(this.line, {required this.size, super.key});
 
-  final String line;
-  final Mode mode;
+  final Line line;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final back = lineColor(ModelScope.of(context).shapes, line, mode);
+    final back = lineColor(ModelScope.of(context).shapes, line.name, line.mode, line.operator);
     return DecoratedBox(
       decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(4)),
       child: Padding(
@@ -64,7 +76,7 @@ class LineBox extends StatelessWidget {
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            line,
+            line.name,
             maxLines: 1,
             style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: inkOn(back)),
           ),
@@ -357,7 +369,7 @@ class TimeBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shapes = ModelScope.of(context).shapes, rides = way.rides;
+    final m = ModelScope.of(context), rides = way.rides;
     return ExcludeSemantics(
       child: SizedBox(
         height: height,
@@ -381,7 +393,7 @@ class TimeBar extends StatelessWidget {
                 ),
                 for (final (i, r) in rides.indexed)
                   () {
-                    final color = colors?[i] ?? lineColor(shapes, r.line, r.mode);
+                    final color = colors?[i] ?? lineColor(m.shapes, r.line, r.mode, m.operatorOf(r));
                     final a = x(r.from.departure), wide = (x(r.to.arrival) - a).clamp(5.0, w);
                     return Positioned(
                       left: a.clamp(0, w - 5),

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import 'logic/app_model.dart';
+import 'logic/cells.dart';
 import 'logic/data.dart';
 import 'logic/engine.dart';
 import 'logic/online.dart';
@@ -25,12 +26,14 @@ Future<void> main() async {
 /// Reads the region that the store names.
 Future<AppModel> _open(Packs packs, Store store, FollowService service, Future<void> Function() reopen) async {
   final region = await packs.load(store.region, update: store.followed == null);
+  final data = RegionData.parse(region.pack, region.shapes), cells = await CellStore.open(data.table.source);
+  final joined = await cells.following(store.followed, region.info, data.table);
   final (engine, streets) = await (
-    IsolateEngine.start(region.pack, region.shapes),
+    IsolateEngine.start(region.pack, region.shapes, joined),
     RegionData.streets(region.streets),
   ).wait;
   return AppModel(
-    RegionData.parse(region.pack, region.shapes),
+    data.join(joined),
     engine,
     store,
     Online(),
@@ -39,6 +42,9 @@ Future<AppModel> _open(Packs packs, Store store, FollowService service, Future<v
     packs: packs,
     streets: streets,
     squares: await MapSquares.open(streets),
+    cells: cells,
+    base: (pack: region.pack, shapes: region.shapes),
+    joined: joined,
     reopen: reopen,
   );
 }

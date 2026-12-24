@@ -11,14 +11,14 @@ import 'package:transit_core/transit_core.dart';
 import 'clock.dart';
 import 'online.dart';
 
-/// A square of the map at the source: its file, and how large each part of it is. See
-/// server/build_squares.py of the core.
+/// A square of the map or of the timetable at the source: its file, and how large each part of it
+/// is. See server/build_squares.py and build_times.py of the core.
 class SquareFile {
   SquareFile._(this.name, this.parts) : _starts = _sums(parts);
 
   factory SquareFile.fromJson(Map<String, dynamic> j) {
     final name = j['name'] as String;
-    if (!RegExp(r'^[a-z0-9-]+\.map$').hasMatch(name)) throw FormatException('Not a square: $name');
+    if (!RegExp(r'^[a-z0-9-]+\.(map|times)$').hasMatch(name)) throw FormatException('Not a square: $name');
     return SquareFile._(name, [for (final n in j['parts'] as List<dynamic>) n as int]);
   }
 
@@ -326,7 +326,7 @@ class MapSquares {
   }
 
   /// Reads [size] bytes of a file at the source, or all of it.
-  static Future<Uint8List?> download(String name, {int from = 0, int? size}) async {
+  static Future<Uint8List?> download(String name, {int from = 0, int? size, String source = source}) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10)
       ..autoUncompress = false

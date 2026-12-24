@@ -154,8 +154,12 @@ class _JourneyPanelState extends State<JourneyPanel> {
   // When the plan holds -------------------------------------------------------------------
 
   List<Widget> _ribbon(Follower f, TrackStatus s) {
-    final legs = s.journey.legs, out = <Widget>[], shapes = ModelScope.of(context).shapes;
-    Color color(int ride) => lineColor(shapes, s.rides[ride].ride.line, s.rides[ride].ride.mode);
+    final legs = s.journey.legs, out = <Widget>[], m = ModelScope.of(context);
+    Color color(int i) {
+      final r = s.rides[i].ride;
+      return lineColor(m.shapes, r.line, r.mode, m.operatorOf(r));
+    }
+
     const foot = Colors.transparent;
     final first = legs.first, last = legs.last;
     if (first is Walk && first.seconds >= 60 && s.current == 0 && s.stage == Stage.before) {
@@ -419,7 +423,7 @@ class _RideLine extends StatelessWidget {
       children: [
         Row(
           children: [
-            LineChip(r.line, r.mode),
+            RideChip(r),
             const SizedBox(width: 9),
             Expanded(
               child: LiveMark(

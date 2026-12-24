@@ -452,7 +452,7 @@ class _Number {
 }
 
 Color _colour(VehicleView view, VehicleMark v) {
-  final c = lineColor(view.shapes, v.line.name, v.line.mode);
+  final c = lineColor(view.shapes, v.line.name, v.line.mode, v.line.operator);
   return view.pale(v) ? Color.lerp(c, Colors.white, .62)! : c;
 }
 

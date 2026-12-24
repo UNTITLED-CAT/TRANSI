@@ -54,36 +54,28 @@ def clean_line(name, long_name):
     return first if first == second else name  # the source has names such as "EC EC"
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("gtfs"), ap.add_argument("out")
-    ap.add_argument("--start", required=True)
-    ap.add_argument("--days", type=int, default=14)
-    a = ap.parse_args()
-    if not 1 <= a.days <= 56:
-        ap.error("--days must be between 1 and 56")
-    began = time.time()
+def picked(gtfs, first, days):
+    """Every trip of the region, longest first, and what is known of its stops."""
     lat, lon = region.LAT, region.LON
     s, w, n, e = region.RAIL_BOX
-    start = datetime.date.fromisoformat(a.start)
-    # The day before is included: its trips after midnight still run on the first day.
-    first = start - datetime.timedelta(days=1)
-    days = [first + datetime.timedelta(days=i) for i in range(a.days + 1)]
-
     c = duckdb.connect()
     c.execute("set preserve_insertion_order=false")
-    csv = lambda f: f"read_csv('{os.path.join(a.gtfs, f)}.txt', all_varchar=true, header=true)"
+    csv = lambda f: f"read_csv('{os.path.join(gtfs, f)}.txt', all_varchar=true, header=true)"
     c.execute(f"""create table stops as select stop_id, stop_name, coalesce(parent_station, stop_id) parent,
         stop_lat::double lat, stop_lon::double lon from {csv('stops')}""")
-    c.execute(f"""create table near as select stop_id,
-        2*6371*asin(sqrt(pow(sin(radians(lat-{lat})/2),2)
-          + cos(radians(lat))*cos(radians({lat}))*pow(sin(radians(lon-{lon})/2),2))) < {region.RADIUS} city,
+    inside = f"""2*6371*asin(sqrt(pow(sin(radians(lat-{lat})/2),2)
+          + cos(radians(lat))*cos(radians({lat}))*pow(sin(radians(lon-{lon})/2),2))) < {region.RADIUS}"""
+    if region.TILE:
+        # A square has whatever stops in it, if only once: its neighbour has the rest.
+        inside = f"lat between {s} and {n} and lon between {w} and {e}"
+    c.execute(f"""create table near as select stop_id, {inside} city,
         lat between {s} and {n} and lon between {w} and {e} box from stops""")
     c.execute("delete from near where not city and not box")
 
     weekday = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
     masks = {}
-    for i, d in enumerate(days):
+    for i in range(days + 1):
+        d = first + datetime.timedelta(days=i)
         day = d.strftime("%Y%m%d")
         for (sid,) in c.execute(f"""
             with x as (select service_id, exception_type t from {csv('calendar_dates')} where date = '{day}')
@@ -100,7 +92,7 @@ def main():
         select t.trip_id, r.route_short_name, r.route_long_name, r.route_type::int route_type, g.agency_name, m.mask
         from t join {csv('trips')} using(trip_id) join {csv('routes')} r using(route_id)
           left join {csv('agency')} g using(agency_id) join mask m using(service_id)
-        where t.city >= 2 or (t.box >= 2 and r.route_type = '2')""")
+        where t.city >= {1 if region.TILE else 2} or (t.box >= 2 and r.route_type = '2')""")
     c.execute(f"""create table calls as select trip_id, stop_sequence::int seq, arrival_time, departure_time, stop_id,
         coalesce(pickup_type, '0') <> '1' board, coalesce(drop_off_type, '0') <> '1' alight
         from {csv('stop_times')} semi join picked using(trip_id)""")
@@ -124,12 +116,26 @@ def main():
             doubled += 1
         if mask:
             unique.append((*t[:5], mask, *t[6:], line))
+    print(f"{doubled} doubled listings trimmed")
+    return unique, info
 
-    order = sorted(info, key=lambda i: (info[i][1], info[i][0], i))
+
+def source(gtfs):
+    with open(os.path.join(gtfs, "feed_info.txt"), encoding="utf-8-sig") as f:
+        return f.read().strip().splitlines()[-1][:300]
+
+
+def ordered(trips, info):
+    """The stops of some trips in the order of their numbers."""
+    return sorted({s for t in trips for s in t[6]}, key=lambda i: (info[i][1], info[i][0], i))
+
+
+def write(path, trips, info, first, days, source):
+    order = ordered(trips, info)
     number = {s: i for i, s in enumerate(order)}
     strings, lines, patterns, profiles, mask_table = Table(), Table(), Table(), Table(), Table()
     rows = []
-    for t in unique:
+    for t in trips:
         tid, _, _, kind, agency, mask, stops, arr, dep, board, alight, seq, line = t
         li = lines.add((strings.add(line), kind, strings.add(agency or "")))
         flags = tuple((0 if b else 1) | (0 if x else 2) for b, x in zip(board, alight))
@@ -144,8 +150,8 @@ def main():
     parents = {p: i for i, p in enumerate(sorted({info[s][1] for s in order}))}
     out = bytearray()
     text(out, json.dumps({
-        "format": 1, "firstDay": first.isoformat(), "days": len(days), "zone": "Europe/Berlin",
-        "source": open(os.path.join(a.gtfs, "feed_info.txt"), encoding="utf-8-sig").read().strip().splitlines()[-1][:300],
+        "format": 1, "firstDay": first.isoformat(), "days": days + 1, "zone": "Europe/Berlin",
+        "source": source,
         "credit": "DELFI e.V., gtfs.de (CC BY 4.0), OpenStreetMap contributors",
     }, ensure_ascii=False))
     varint(out, len(strings.rows))
@@ -187,11 +193,26 @@ def main():
         varint(out, pi - pp), signed(out, t0 - pt), varint(out, prof), varint(out, m), text(out, tid)
         pp, pt = pi, t0
     packed = gzip.compress(bytes(out), 9, mtime=0)
-    with open(a.out + ".part", "wb") as f:
+    with open(path + ".part", "wb") as f:
         f.write(packed)
-    os.replace(a.out + ".part", a.out)
-    print(f"{len(rows)} trips ({doubled} doubled listings trimmed), {len(order)} stops, {len(lines.rows)} lines, "
-          f"{len(patterns.rows)} patterns, {len(packed)/1e6:.2f} MB, {time.time()-began:.0f} s")
+    os.replace(path + ".part", path)
+    print(f"{len(rows)} trips, {len(order)} stops, {len(lines.rows)} lines, {len(patterns.rows)} patterns, "
+          f"{len(packed)/1e6:.2f} MB")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("gtfs"), ap.add_argument("out")
+    ap.add_argument("--start", required=True)
+    ap.add_argument("--days", type=int, default=14)
+    a = ap.parse_args()
+    if not 1 <= a.days <= 56:
+        ap.error("--days must be between 1 and 56")
+    began = time.time()
+    # The day before is included: its trips after midnight still run on the first day.
+    first = datetime.date.fromisoformat(a.start) - datetime.timedelta(days=1)
+    write(a.out, *picked(a.gtfs, first, a.days), first, a.days, source(a.gtfs))
+    print(f"{time.time()-began:.0f} s")
 
 
 if __name__ == "__main__":

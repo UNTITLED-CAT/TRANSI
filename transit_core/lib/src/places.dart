@@ -29,7 +29,9 @@ class PlaceIndex {
       (byParent[table.stopParent[s]] ??= []).add(s);
     }
     final groups = byParent.values.toList();
-    final common = _commonWords();
+    final folded = <String, String>{};
+    String fold(String name) => folded[name] ??= _fold(name);
+    final common = _commonWords(fold);
     final cores = [
       for (final g in groups)
         {
@@ -94,6 +96,8 @@ class PlaceIndex {
     }
   }
 
+  static String _fold(String name) => fold(name);
+
   static double _mean(List<int> stops, List<double> of) => stops.fold(0.0, (sum, s) => sum + of[s]) / stops.length;
 
   final Timetable table;
@@ -103,7 +107,7 @@ class PlaceIndex {
   /// The words of each name that tell it apart from others.
   final _cores = <List<Set<String>>>[];
 
-  Set<String> _commonWords() {
+  Set<String> _commonWords(String Function(String) fold) {
     final count = <String, int>{};
     for (final name in table.stopNames.toSet()) {
       for (final w in fold(name).split(' ')) {

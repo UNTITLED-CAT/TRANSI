@@ -84,6 +84,7 @@ class _WaysPanelState extends State<WaysPanel> {
   /// Null when nothing was found because the internet did not answer.
   Future<List<Journey>?> _look(Query q) async {
     final m = ModelScope.read(context);
+    await m.reachWay(q.from, q.to);
     final own = m.covers(q.from, q.to) ? await m.search(q) : const <Journey>[];
     if (m.isInside(q.from, q.to)) return own;
     final found = await m.farWays(q);

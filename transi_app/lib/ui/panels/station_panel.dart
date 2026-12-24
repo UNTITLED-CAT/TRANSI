@@ -28,7 +28,7 @@ class _StationPanelState extends State<StationPanel> {
   int _fetched = 0;
 
   /// Beyond the region: the phone does not know everything that leaves there, the internet does.
-  late final bool _outside = !ModelScope.read(context).knows(widget.place);
+  bool get _outside => !ModelScope.read(context).knows(widget.place);
   bool _silent = false;
   final _lines = <String>{};
   Timer? _timer;
@@ -37,6 +37,7 @@ class _StationPanelState extends State<StationPanel> {
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 15), (_) => _refresh());
+    unawaited(ModelScope.read(context).reachPlaces([widget.place]));
   }
 
   @override
@@ -80,8 +81,8 @@ class _StationPanelState extends State<StationPanel> {
     shell.present(context, map: MapShow(station: place));
     final small = Theme.of(context).textTheme.bodySmall!, walk = m.walkTo(place), starred = m.isStarred(place);
     final rows = boardRows(m.table, own ?? const [], now() - _fetched > 300 ? const [] : _online);
-    final lines = <String, Mode>{for (final r in rows) r.departure.line.name: r.departure.line.mode};
-    final names = lines.keys.toList()..sort((a, b) => _order(a, lines[a]!).compareTo(_order(b, lines[b]!)));
+    final lines = <String, Line>{for (final r in rows) r.departure.line.name: r.departure.line};
+    final names = lines.keys.toList()..sort((a, b) => _order(a, lines[a]!.mode).compareTo(_order(b, lines[b]!.mode)));
     _lines.removeWhere((l) => own != null && !lines.containsKey(l));
     final shown = [
       for (final r in rows)
@@ -149,7 +150,7 @@ class _StationPanelState extends State<StationPanel> {
                         padding: const EdgeInsets.symmetric(horizontal: 5),
                         child: Opacity(
                           opacity: _lines.isEmpty || _lines.contains(l) ? 1 : .35,
-                          child: LineChip(l, lines[l]!),
+                          child: LineChip(l, lines[l]!.mode, operator: lines[l]!.operator),
                         ),
                       ),
                     ),
@@ -287,6 +288,7 @@ class _DepartureRow extends StatelessWidget {
     live: row.live,
     off: row.cancelled,
     call: row.call,
+    operator: row.departure.line.operator,
     onTap: () => Shell.of(context).push(RunView(row.departure.run, board: row.departure.position)),
   );
 }
@@ -322,6 +324,7 @@ class _DepartureLine extends StatelessWidget {
     required this.off,
     this.call,
     this.color,
+    this.operator,
     this.onTap,
   });
 
@@ -331,6 +334,7 @@ class _DepartureLine extends StatelessWidget {
   final bool live, off;
   final OnlineCall? call;
   final Color? color;
+  final String? operator;
   final VoidCallback? onTap;
 
   @override
@@ -348,7 +352,9 @@ class _DepartureLine extends StatelessWidget {
               width: 58,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: FittedBox(child: LineChip(line, mode, color: color)),
+                child: FittedBox(
+                  child: LineChip(line, mode, color: color, operator: operator),
+                ),
               ),
             ),
             Expanded(

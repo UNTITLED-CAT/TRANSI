@@ -16,6 +16,9 @@ void main(List<String> args) {
         for (final (i, p) in table.patterns.indexed)
           [p.line.mode.name, table.firstTrip[i + 1] - table.firstTrip[i], p.stops],
       ],
+      'lines': [
+        for (final p in table.patterns) [p.line.name.replaceAll(' ', ''), p.line.operator],
+      ],
     }),
   );
 }

@@ -7,6 +7,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:transit_core/transit_core.dart';
 
+import 'cells.dart';
 import 'clock.dart';
 import 'data.dart';
 import 'follower.dart';
@@ -100,7 +101,9 @@ void followInBackground() => FlutterForegroundTask.setTaskHandler(FollowTask());
 class FollowTask extends TaskHandler {
   final _notes = FlutterLocalNotificationsPlugin();
   final _online = Online();
-  RegionData? _data;
+  RegionData? _region, _data;
+  RegionInfo? _info;
+  CellStore? _cells;
   Store? _store;
   Usage? _usage;
   Follower? _follower;
@@ -121,13 +124,17 @@ class FollowTask extends TaskHandler {
     _usage = Usage.ofService(_store!.file.parent);
     final region = await (await Packs.open()).load(_store!.region);
     cityNames = region.info.prefixes;
-    _data = RegionData.parse(region.pack, region.shapes);
-    _load();
+    _info = region.info;
+    _region = RegionData.parse(region.pack, region.shapes);
+    _cells = await CellStore.open(_region!.table.source);
+    await _load();
     await _look();
   }
 
-  void _load() {
-    final followed = (_store!..load()).followed, table = _data!.table;
+  Future<void> _load() async {
+    final followed = (_store!..load()).followed;
+    final more = await _cells!.following(followed, _info!, _region!.table);
+    final table = (_data = _region!.join(more)).table;
     final old = _follower;
     _follower = followed == null ? null : Follower(table, PlaceIndex(table), _online, followed);
     if (old != null && _follower != null) {
@@ -229,10 +236,7 @@ class FollowTask extends TaskHandler {
 
   @override
   void onReceiveData(Object data) {
-    if (data == 'reload' && _data != null) {
-      _load();
-      unawaited(_look());
-    }
+    if (data == 'reload' && _data != null) unawaited(_load().then((_) => _look()));
     if (_follower case final f? when data == 'ask' && f.fetched > 0) FlutterForegroundTask.sendDataToMain(f.pack());
   }
 

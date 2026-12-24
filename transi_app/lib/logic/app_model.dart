@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -7,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:transit_core/transit_core.dart';
 
 import 'boards.dart';
+import 'cells.dart';
 import 'clock.dart';
 import 'data.dart';
 import 'engine.dart';
@@ -31,20 +33,26 @@ class AppModel extends ChangeNotifier {
     required this.packs,
     this.streets,
     this.squares,
+    this.cells,
+    this.base,
+    List<CellBytes> joined = const [],
     this.reopen,
   }) : index = PlaceIndex(data.table),
        _usage = Usage.ofApp(store.file.parent) {
+    for (final c in joined) {
+      _joined[c.at] = c;
+    }
     cityNames = info.prefixes;
     service.onUpdate = _fromService;
     if (store.followed != null) _follow(store.followed!);
   }
 
-  final RegionData data;
+  RegionData data;
   final EngineDoor engine;
   final Store store;
   final Online online;
   final FollowService service;
-  final PlaceIndex index;
+  PlaceIndex index;
 
   /// The region that is shown, and the others.
   final RegionInfo info;
@@ -58,6 +66,12 @@ class AppModel extends ChangeNotifier {
 
   /// Fetches more of it where somebody looks.
   final MapSquares? squares;
+
+  /// Has the timetable of the places around.
+  final CellStore? cells;
+
+  /// The files of the region, to begin with when places around come to it.
+  final ({Uint8List pack, Uint8List shapes})? base;
 
   Timetable get table => data.table;
   Shapes get shapes => data.shapes;
@@ -90,6 +104,12 @@ class AppModel extends ChangeNotifier {
     }
     unawaited(locateMe(quietly: true));
     unawaited(_checkData());
+    // The trips that are made often start with everything at hand.
+    unawaited(
+      reachPlaces([
+        for (final t in store.trips) ...[t.from, t.to],
+      ]),
+    );
     _nextRegion();
     if (follower != null) {
       // The system may have stopped the service, as after an update of the app.
@@ -136,6 +156,11 @@ class AppModel extends ChangeNotifier {
           ..retry();
       }
       s.allowed = allowed;
+    }
+    if (cells case final c?) {
+      final allowed = store.live.mapAllowed(wifi: wifi);
+      if (allowed && !c.allowed) c.retry();
+      c.allowed = allowed;
     }
     if (mode == before) return;
     if (mode == LiveMode.full) unawaited(refreshRegion());
@@ -204,6 +229,8 @@ class AppModel extends ChangeNotifier {
   Future<bool> install(RegionInfo r) async {
     if (downloading != null) return false;
     void tell(double share) {
+      // With every piece that arrives would be hundreds of times a second.
+      if (downloading case (_, final last) when (last * 100).floor() == (share * 100).floor()) return;
       downloading = (r.id, share);
       notifyListeners();
     }
@@ -281,6 +308,9 @@ class AppModel extends ChangeNotifier {
       engine.ask(_backups(ways, from, to, store.filters, now()));
   static List<Journey?> Function(Engine) _backups(List<Journey> ways, PlaceRef from, PlaceRef to, Filters f, int now) =>
       (e) => e.backups(ways, from, to, f, now);
+
+  /// Who runs a ride. Null when the phone does not have it.
+  String? operatorOf(Ride r) => r.run < 0 ? null : table.patternOf(r.run).line.operator;
 
   /// Seconds on foot to a place, when it is known where the traveller is and that is near.
   int? walkTo(PlaceRef place) {
@@ -400,10 +430,106 @@ class AppModel extends ChangeNotifier {
       .where((s) => s.name == place.name && distance(s.lat, s.lon, place.lat, place.lon) < 300)
       .firstOrNull;
 
+  // The places around ---------------------------------------------------------------------
+
+  /// The cells that were put behind the region, in this order.
+  final _joined = <Cell, CellBytes>{};
+  Future<void> _reaching = Future.value();
+  bool _gone = false;
+
+  /// Beyond so many trips no more places are added until the next start: the phone needs memory for
+  /// other things too. Karlsruhe has 26 000, with Stuttgart 80 000.
+  static const _mostTrips = 130000;
+
+  /// Fetches the timetable of these cells, if there is one, and puts it behind the region. Trips and
+  /// stops that the screens hold stay valid.
+  Future<void> reach(Iterable<Cell> wanted) async {
+    if (cells == null || base == null || wanted.every(_joined.containsKey)) return;
+    await (_reaching = _reaching.then((_) => _reach({...wanted})));
+  }
+
+  Future<void> _reach(Set<Cell> wanted) async {
+    if (_gone || table.tripIds.length > _mostTrips) return;
+    wanted.removeWhere(_joined.containsKey);
+    final found = (await Future.wait(wanted.map(cells!.load))).nonNulls.toList();
+    if (found.isEmpty || _gone) return;
+    try {
+      // The screen first: whatever the engine finds then is known here.
+      final (whole, places) = await _build(base!.pack, base!.shapes, [..._joined.values, ...found]);
+      if (_gone) return;
+      data = whole;
+      index = places;
+      await engine.ask(_join(found));
+    } on Object {
+      for (final c in found) {
+        cells!.drop(c.at);
+      }
+      return;
+    }
+    for (final c in found) {
+      _joined[c.at] = c;
+    }
+    _stops.clear();
+    _named.clear();
+    _directions.clear();
+    if (store.followed case final f? when follower?.journey == null) _follow(f);
+    if (!_gone) notifyListeners();
+  }
+
+  static Future<(RegionData, PlaceIndex)> _build(Uint8List pack, Uint8List shapes, List<CellBytes> cells) =>
+      Isolate.run(() {
+        final data = RegionData.parse(pack, shapes).join(cells);
+        data.table.prepare();
+        return (data, PlaceIndex(data.table));
+      });
+
+  static bool Function(Engine) _join(List<CellBytes> cells) => (e) {
+    e.join(cells);
+    return true;
+  };
+
+  Timer? _soon;
+
+  /// The map shows this part of the world: its timetable is fetched when the map rests there.
+  void show(double zoom, double west, double north, double east, double south) {
+    _soon?.cancel();
+    if (cells == null || zoom < 11.5) return;
+    final seen = [
+      for (final (x, y) in cellsIn(west, north, east, south))
+        if (!_joined.containsKey((x, y)) &&
+            ![
+              for (final v in [math.max(north, y / 1024), math.min(south, (y + 1) / 1024)])
+                for (final u in [math.max(west, x / 1024), math.min(east, (x + 1) / 1024)]) Streets.unproject(u, v),
+            ].every((p) => info.hasAll(p.$1, p.$2)))
+          (x, y),
+    ];
+    if (seen.isNotEmpty) _soon = Timer(const Duration(milliseconds: 700), () => unawaited(reach(seen)));
+  }
+
+  static Iterable<Cell> _cellsOf(RegionInfo info, Iterable<(double, double)> points) => {
+    for (final (lat, lon) in points)
+      if (!info.hasAll(lat, lon)) cellAt(lat, lon),
+  };
+
+  /// Fetches what these places need, and what lies between two of them that are not far apart.
+  Future<void> reachPlaces(Iterable<PlaceRef> places) =>
+      reach(_cellsOf(info, [for (final p in places) (p.lat, p.lon)]));
+
+  Future<void> reachWay(PlaceRef from, PlaceRef to) => distance(from.lat, from.lon, to.lat, to.lon) < 70000
+      ? reach(_cellsOf(info, between(from.lat, from.lon, to.lat, to.lon)))
+      : reachPlaces([from, to]);
+
+  /// The cells that have the trips of a journey.
+  static Iterable<Cell> cellsOf(RegionInfo info, Journey j) =>
+      _cellsOf(info, [for (final r in j.rides) (r.from.lat, r.from.lon)]);
+
+  /// Whether the phone has everything that stops here.
+  bool _hasAll(double lat, double lon) => info.contains(lat, lon) || _joined.containsKey(cellAt(lat, lon));
+
   // Beyond the region ---------------------------------------------------------------------
 
-  /// Whether the region has this place with everything that leaves there.
-  bool knows(PlaceRef place) => info.contains(place.lat, place.lon) && _has(place);
+  /// Whether the phone has this place with everything that leaves there.
+  bool knows(PlaceRef place) => _hasAll(place.lat, place.lon) && _has(place);
 
   /// Whether some trips of the timetable on the phone stop there.
   bool _has(PlaceRef place) => _stops[place] ??= place.stops(index).isNotEmpty;
@@ -415,7 +541,8 @@ class AppModel extends ChangeNotifier {
       [from, to].every((p) => _has(p) || p == here && p.endpoint(index).stops.isNotEmpty);
 
   /// Whether nothing better can be found online than on the phone.
-  bool isInside(PlaceRef from, PlaceRef to) => covers(from, to) && [from, to].every((p) => info.contains(p.lat, p.lon));
+  bool isInside(PlaceRef from, PlaceRef to) =>
+      covers(from, to) && between(from.lat, from.lon, to.lat, to.lon).every((p) => _hasAll(p.$1, p.$2));
 
   /// Stops all over the country, or null without an answer.
   Future<List<PlaceRef>?> farPlaces(String text) async {
@@ -641,6 +768,8 @@ class AppModel extends ChangeNotifier {
     unawaited(_network?.cancel());
     engine.close();
     squares?.dispose();
+    _gone = true;
+    _soon?.cancel();
     super.dispose();
   }
 }

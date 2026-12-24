@@ -78,7 +78,7 @@ class _RunPanelState extends State<RunPanel> {
     final m = ModelScope.of(context), run = widget.run, p = m.table.patternOf(run), t = now();
     final (arr, dep) = plannedCalls(m.table, run);
     final live = _online?.live ?? (m.region.isFresh(t) ? m.region[run] : null);
-    final color = lineColor(m.shapes, p.line.name, p.line.mode), last = p.length - 1;
+    final color = lineColor(m.shapes, p.line.name, p.line.mode, p.line.operator), last = p.length - 1;
     int real(int i) => i == 0 ? dep[0] + (live?.departure[0] ?? 0) : arr[i] + (live?.arrival[i] ?? 0);
     int leaves(int i) => i == last ? real(i) : dep[i] + (live?.departure[i] ?? 0);
     var next = 0;
@@ -135,7 +135,7 @@ class _RunPanelState extends State<RunPanel> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            LineChip(p.line.name, p.line.mode, size: 16),
+            LineChip(p.line.name, p.line.mode, operator: p.line.operator, size: 16),
             const SizedBox(width: 11),
             Expanded(
               child: Column(
