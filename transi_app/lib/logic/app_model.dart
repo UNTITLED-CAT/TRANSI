@@ -15,6 +15,7 @@ import 'online.dart';
 import 'packs.dart';
 import 'service.dart';
 import 'settings.dart';
+import 'usage.dart';
 import 'words.dart';
 
 /// What the screens show and what they can ask for. It knows nothing about how they look.
@@ -29,7 +30,8 @@ class AppModel extends ChangeNotifier {
     required this.packs,
     this.streets,
     this.reopen,
-  }) : index = PlaceIndex(data.table) {
+  }) : index = PlaceIndex(data.table),
+       _usage = Usage.ofApp(store.file.parent) {
     cityNames = info.prefixes;
     service.onUpdate = _fromService;
     if (store.followed != null) _follow(store.followed!);
@@ -94,6 +96,12 @@ class AppModel extends ChangeNotifier {
   /// Called when the app leaves the screen: only the service works on.
   void pause() {
     _left = now();
+    _usage.note(wifi: wifi);
+    if (camera != null && camera != store.camera) {
+      store
+        ..camera = camera
+        ..save();
+    }
     _regionTimer?.cancel();
     _regionTimer = null;
     _followTimer?.cancel();
@@ -103,6 +111,7 @@ class AppModel extends ChangeNotifier {
   void _onNetwork(List<ConnectivityResult> now) {
     final before = liveMode, first = !_networkKnown;
     _networkKnown = true;
+    _usage.note(wifi: wifi);
     wifi = Online.isWifi(now);
     _applyMode(first ? null : before);
     notifyListeners();
@@ -122,6 +131,23 @@ class AppModel extends ChangeNotifier {
   }
 
   int? _left;
+
+  final Usage _usage;
+
+  /// Bytes received this month.
+  ({int wifi, int mobile}) get usage {
+    _usage.note(wifi: wifi);
+    return Usage.total(store.file.parent);
+  }
+
+  /// Where the map stands: latitude, longitude and zoom. It is kept when the app is left.
+  (double, double, double)? camera;
+
+  /// Where the map stood the last time, unless that was in another region.
+  (double, double, double)? get lastCamera => switch (camera ?? store.camera) {
+    final c? when info.contains(c.$1, c.$2) => c,
+    _ => null,
+  };
 
   // The data of the regions ---------------------------------------------------------------
 
@@ -201,17 +227,20 @@ class AppModel extends ChangeNotifier {
     if (fetchingRegion || liveMode == LiveMode.timetable || !asked && liveMode != LiveMode.full) return;
     fetchingRegion = true;
     notifyListeners();
-    final state = await engine.ask(_fetchRegion);
+    final (state, size) = await engine.ask(_fetchRegion);
+    // The engine counts for itself: its isolate has its own memory.
+    if (engine is IsolateEngine) Online.received += size;
+    _usage.note(wifi: wifi);
     // The mode may have changed meanwhile.
     if (state != null && liveMode != LiveMode.timetable) region = state;
     fetchingRegion = false;
     notifyListeners();
   }
 
-  static Future<LiveState?> _fetchRegion(Engine e) async {
-    final state = await e.refreshRegion();
+  static Future<(LiveState?, int)> _fetchRegion(Engine e) async {
+    final before = Online.received, state = await e.refreshRegion();
     if (state != null) e.live = state;
-    return state;
+    return (state, Online.received - before);
   }
 
   // Searches ------------------------------------------------------------------------------
@@ -242,11 +271,13 @@ class AppModel extends ChangeNotifier {
   int? walkTo(PlaceRef place) {
     final h = here;
     if (h == null) return null;
-    final seconds = h.walkTo(place);
-    return seconds <= nearby ? seconds : null;
+    return h.walkTo(place) <= nearby ? onFoot(h, place) : null;
   }
 
-  /// Farther than this nobody goes on foot to a stop.
+  /// Seconds from one place to the other for this traveller.
+  int onFoot(PlaceRef from, PlaceRef to) => (from.walkTo(to) * filters.pace).round();
+
+  /// Farther than this nobody goes on foot to a stop, in seconds at the usual pace.
   static const nearby = 25 * 60;
 
   /// The saved trips, those that start near the traveller first: they are the likely ones now.
@@ -418,6 +449,23 @@ class AppModel extends ChangeNotifier {
     _keep();
     // The service reads the store by itself.
     if (follower != null) unawaited(service.reload());
+  }
+
+  void setVehicles(VehicleLook look) {
+    store.vehicles = look;
+    _keep();
+  }
+
+  void setNotices(NoticeSettings notices) {
+    store.notices = notices;
+    _keep();
+    if (follower != null) unawaited(service.reload());
+  }
+
+  /// The traveller has read the welcome.
+  void begin() {
+    store.isNew = false;
+    _keep();
   }
 
   void setMapBoards(bool on) {

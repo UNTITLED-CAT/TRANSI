@@ -179,7 +179,7 @@ String brokenTitle(TrackStatus s) {
   final r = n.ride, track = n.platform == null ? '' : ', путь ${n.platform}';
   return switch (n.kind) {
     NoticeKind.leave => (
-      'Пора выходить: ${r!.ride.line} в ${clock(r.departure)}$track',
+      'Выходите в ${clock(r!.departure - _walkBefore(n.status))}: ${r.ride.line} в ${clock(r.departure)}$track',
       '${shortName(r.ride.from.name)}, ${delayText(r.departureDelay, live: r.live)}.',
     ),
     NoticeKind.getOff => ('Скоро выходить: ${shortName(r!.ride.to.name)}', _afterGettingOff(n.status, r, track)),
@@ -202,6 +202,12 @@ String brokenTitle(TrackStatus s) {
     NoticeKind.timetableOnly || NoticeKind.liveAgain => null,
   };
 }
+
+/// Seconds on foot to the first stop.
+int _walkBefore(TrackStatus s) => switch (s.journey.legs.first) {
+  final Walk w => w.seconds,
+  _ => 0,
+};
 
 String _afterGettingOff(TrackStatus s, RideStatus r, String track) {
   final next = s.rides.indexOf(r) + 1, there = 'Прибытие в ${clock(r.arrival)}$track.';

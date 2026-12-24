@@ -103,6 +103,7 @@ class Filters {
     this.maxTransfers = 4,
     this.margin = 0,
     this.maxWalk = 20,
+    this.pace = 1,
     this.via,
   });
 
@@ -115,6 +116,7 @@ class Filters {
     maxTransfers: j['maxTransfers'] as int? ?? 4,
     margin: j['margin'] as int? ?? 0,
     maxWalk: j['maxWalk'] as int? ?? 20,
+    pace: (j['pace'] as num?)?.toDouble() ?? 1,
     via: j['via'] == null ? null : PlaceRef.fromJson(j['via'] as Map<String, dynamic>),
   );
 
@@ -127,7 +129,14 @@ class Filters {
 
   /// Longest walk to the first stop and from the last one, in minutes.
   final int maxWalk;
+
+  /// Walks take this many times as long as usual: more than 1 for who walks slowly. It belongs
+  /// to the traveller, not to one search, so it is no filter and stays when those are cleared.
+  final double pace;
   final PlaceRef? via;
+
+  /// The usual search. The stop on the way stays with [keepVia].
+  Filters cleared({bool keepVia = false}) => Filters(pace: pace, via: keepVia ? via : null);
 
   Filters copyWith({
     bool? deutschlandticket,
@@ -135,6 +144,7 @@ class Filters {
     int? maxTransfers,
     int? margin,
     int? maxWalk,
+    double? pace,
     PlaceRef? Function()? via,
   }) => Filters(
     deutschlandticket: deutschlandticket ?? this.deutschlandticket,
@@ -142,6 +152,7 @@ class Filters {
     maxTransfers: maxTransfers ?? this.maxTransfers,
     margin: margin ?? this.margin,
     maxWalk: maxWalk ?? this.maxWalk,
+    pace: pace ?? this.pace,
     via: via == null ? this.via : via(),
   );
 
@@ -151,6 +162,7 @@ class Filters {
     'maxTransfers': maxTransfers,
     'margin': margin,
     'maxWalk': maxWalk,
+    if (pace != 1) 'pace': pace,
     'via': ?via?.toJson(),
   };
 
@@ -159,6 +171,7 @@ class Filters {
     maxTransfers: maxTransfers,
     extraTransferTime: margin * 60,
     maxWalk: maxWalk * 60,
+    walkFactor: pace,
   );
 
   /// How many filters differ from the usual search.
@@ -216,25 +229,33 @@ class Store {
 
   static Future<Store> open() async {
     final dir = await getApplicationSupportDirectory();
-    return Store(File('${dir.path}/state.json'))..load();
+    return Store(File('${dir.path}/state.json'))..load(first: true);
   }
 
   final File file;
 
-  List<SavedTrip> trips = [...usual];
+  List<SavedTrip> trips = [];
   List<PlaceRef> recent = [];
 
   /// Stations with a star.
   List<PlaceRef> stations = [];
-  Filters filters = const Filters(deutschlandticket: true);
+  Filters filters = const Filters();
   Followed? followed;
 
   /// The region that is shown, and when its data were last compared with the source.
   String region = 'karlsruhe';
   int dataChecked = 0;
 
-  /// How much is fetched by itself, and how the vehicles and the express mode look.
+  /// The app was never used on this phone: it says hello first.
+  bool isNew = false;
+
+  /// Where the map stood last: latitude, longitude and zoom. Null: the middle of the region.
+  (double, double, double)? camera;
+
+  /// How much is fetched by itself, what is told on the way, and how the vehicles and the
+  /// express mode look.
   LiveSettings live = const LiveSettings();
+  NoticeSettings notices = const NoticeSettings();
   VehicleLook vehicles = const VehicleLook();
   ExpressLook express = const ExpressLook();
 
@@ -244,19 +265,12 @@ class Store {
   /// What the traveller took off the map.
   Set<MapLayer> hidden = {};
 
-  static const _hbf = PlaceRef('Karlsruhe Hbf', 48.99328, 8.40113);
-  static const usual = [
-    SavedTrip(_hbf, PlaceRef('Stuttgart Hbf', 48.785, 9.18292)),
-    SavedTrip(
-      PlaceRef('Karlsruhe Ebertstraße', 48.99455, 8.39507),
-      PlaceRef('Karlsruhe Mühlburger Tor', 49.0107, 8.3831),
-    ),
-    SavedTrip(PlaceRef('Karlsruhe Europaplatz', 49.00991, 8.39431), _hbf),
-    SavedTrip(_hbf, PlaceRef('Karlsruhe-Durlach', 49.00214, 8.46266)),
-  ];
-
-  void load() {
-    if (!file.existsSync()) return;
+  /// With [first] a phone without the file counts as one that the app is new to.
+  void load({bool first = false}) {
+    if (!file.existsSync()) {
+      isNew = first;
+      return;
+    }
     try {
       final j = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       trips = [for (final t in j['trips'] as List<dynamic>) SavedTrip.fromJson(t as Map<String, dynamic>)];
@@ -266,7 +280,13 @@ class Store {
       Map<String, dynamic> part(String key) => j[key] as Map<String, dynamic>? ?? const {};
       region = j['region'] as String? ?? region;
       dataChecked = j['dataChecked'] as int? ?? 0;
+      isNew = j['isNew'] as bool? ?? false;
+      camera = switch (j['camera']) {
+        [final num lat, final num lon, final num zoom] => (lat.toDouble(), lon.toDouble(), zoom.toDouble()),
+        _ => null,
+      };
       live = LiveSettings.fromJson(part('live'));
+      notices = NoticeSettings.fromJson(part('notices'));
       vehicles = VehicleLook.fromJson(part('vehicles'));
       express = ExpressLook.fromJson(part('express'));
       mapBoards = j['mapBoards'] as bool? ?? false;
@@ -291,7 +311,10 @@ class Store {
           'followed': ?followed?.toJson(),
           'region': region,
           'dataChecked': dataChecked,
+          if (isNew) 'isNew': true,
+          if (camera case (final lat, final lon, final zoom)) 'camera': [lat, lon, zoom],
           'live': live.toJson(),
+          'notices': notices.toJson(),
           'vehicles': vehicles.toJson(),
           'express': express.toJson(),
           'mapBoards': mapBoards,

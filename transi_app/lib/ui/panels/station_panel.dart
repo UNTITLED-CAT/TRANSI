@@ -263,7 +263,7 @@ class _Closed extends StatelessWidget {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(shortName(p.name)),
-              trailing: Text('идти ${minutes(place.walkTo(p) + 59)}'),
+              trailing: Text('идти ${minutes(m.onFoot(place, p) + 59)}'),
               onTap: () => Shell.of(context).replace(StationView(p)),
             ),
         ],

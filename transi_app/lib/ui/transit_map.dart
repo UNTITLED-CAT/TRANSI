@@ -91,6 +91,7 @@ class TransitMap extends StatefulWidget {
     this.covered = 0,
     this.boards = false,
     this.idle,
+    required this.resting,
     this.onStop,
     this.onVehicle,
     super.key,
@@ -107,6 +108,10 @@ class TransitMap extends StatefulWidget {
 
   /// True while nobody can see the map: then nothing is computed for it.
   final bool Function()? idle;
+
+  /// True while the traveller looks at the map itself. Where a station or a journey takes it is
+  /// no place to come back to when the app starts again.
+  final bool Function() resting;
   final ValueChanged<PlaceRef>? onStop;
   final ValueChanged<Run>? onVehicle;
 
@@ -405,12 +410,17 @@ class _TransitMapState extends State<TransitMap> {
 
   @override
   Widget build(BuildContext context) {
-    final m = ModelScope.of(context), show = widget.show, ways = show.ways(m);
+    final m = ModelScope.of(context), show = widget.show, ways = show.ways(m), last = m.lastCamera;
     return FlutterMap(
       mapController: widget.controller,
       options: MapOptions(
-        initialCenter: LatLng(m.info.lat - .005 - widget.covered * .028, m.info.lon - .004),
-        initialZoom: 13.4,
+        initialCenter: last == null
+            ? LatLng(m.info.lat - .005 - widget.covered * .028, m.info.lon - .004)
+            : LatLng(last.$1, last.$2),
+        initialZoom: last?.$3 ?? 13.4,
+        onPositionChanged: (c, _) {
+          if (widget.resting()) m.camera = (c.center.latitude, c.center.longitude, c.zoom);
+        },
         minZoom: 8,
         maxZoom: 18,
         backgroundColor: Hue.land,

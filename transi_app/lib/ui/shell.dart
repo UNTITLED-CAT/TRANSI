@@ -541,6 +541,7 @@ class ShellState extends State<Shell> {
               covered: top.view.full ? Shell.half : _heightOf(top.view),
               boards: m.store.mapBoards && !show.alone && !top.view.full,
               idle: () => _extent.value > .9,
+              resting: () => _top.view is MapView,
               onStop: (p) {
                 if (top.view case StationView(:final place) when place == p) return;
                 top.view is StationView ? replace(StationView(p)) : push(StationView(p));

@@ -13,6 +13,7 @@ import 'follower.dart';
 import 'online.dart';
 import 'packs.dart';
 import 'settings.dart';
+import 'usage.dart';
 import 'words.dart';
 
 /// Follows the journey while the app is closed. This base class does nothing: tests and
@@ -95,6 +96,7 @@ class FollowTask extends TaskHandler {
   final _online = Online();
   RegionData? _data;
   Store? _store;
+  Usage? _usage;
   Follower? _follower;
   int _nextLook = 0;
   bool _busy = false;
@@ -107,6 +109,7 @@ class FollowTask extends TaskHandler {
       settings: const InitializationSettings(android: AndroidInitializationSettings('ic_notification')),
     );
     _store = await Store.open();
+    _usage = Usage.ofService(_store!.file.parent);
     final region = await (await Packs.open()).load(_store!.region);
     cityNames = region.info.prefixes;
     _data = RegionData.parse(region.pack, region.shapes);
@@ -125,6 +128,10 @@ class FollowTask extends TaskHandler {
       // The same plan: what was already told is not told again.
       if (_sameWay(old.journey, _follower!.journey)) _follower!.policy = old.policy;
     }
+    final notices = _store!.notices;
+    _follower?.policy
+      ?..leaveAhead = notices.leaveAhead
+      ..getOffAhead = notices.getOffAhead;
     _nextLook = 0;
   }
 
@@ -144,6 +151,7 @@ class FollowTask extends TaskHandler {
       final wifi = Online.isWifi(await Connectivity().checkConnectivity());
       _online.allowed = _store!.live.mode(wifi: wifi) != LiveMode.timetable;
       await f.refresh(now());
+      _usage!.note(wifi: wifi);
       if (f != _follower) return;
       final s = f.check(now());
       if (s == null || s.finished) {
@@ -154,6 +162,7 @@ class FollowTask extends TaskHandler {
       final (title, text) = statusLine(f, s, now());
       await FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text);
       for (final n in f.policy.decide(s, now: now(), trips: f.trips)) {
+        if (!_store!.notices.tells(n.kind)) continue;
         if (noticeText(n) case (final title, final body)?) await _tell(title, body, urgent: n.urgent);
       }
       FlutterForegroundTask.sendDataToMain(f.pack());

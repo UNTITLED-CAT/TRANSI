@@ -5,10 +5,10 @@ import '../logic/clock.dart';
 import '../logic/data.dart';
 import '../logic/settings.dart';
 import '../logic/words.dart';
-import 'about_page.dart';
 import 'data_page.dart';
 import 'live_sheet.dart';
 import 'parts.dart';
+import 'settings_page.dart';
 import 'theme.dart';
 
 /// What floats over the map and stands above the menu.
@@ -200,15 +200,10 @@ class LayersSheet extends StatelessWidget {
           layer(MapLayer.buses, 'Автобусы', 'Видны, когда карта приближена'),
           layer(MapLayer.streets, 'Улицы'),
           ListTile(
-            title: const Text('Регионы и расписание'),
-            subtitle: Text(m.info.name, style: small),
+            title: const Text('Все настройки'),
+            subtitle: Text('Вид транспорта, живые данные, уведомления, регионы', style: small),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => open<void>(context, const DataPage()),
-          ),
-          ListTile(
-            title: const Text('О приложении и данных'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => open<void>(context, const AboutPage()),
+            onTap: () => open<void>(context, const SettingsPage()),
           ),
         ],
       ),

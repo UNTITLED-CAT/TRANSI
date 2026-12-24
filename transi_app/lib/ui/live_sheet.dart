@@ -2,10 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../logic/app_model.dart';
 import '../logic/clock.dart';
-import '../logic/online.dart';
 import '../logic/settings.dart';
 import '../logic/words.dart';
 import 'parts.dart';
+import 'settings_page.dart';
 
 /// How old the delays of the city are, or why there are none.
 String liveLine(AppModel m) {
@@ -21,7 +21,9 @@ String liveLine(AppModel m) {
 
 /// What is fetched from the internet, over Wi-Fi and over mobile data.
 class LiveChoice extends StatelessWidget {
-  const LiveChoice({super.key});
+  const LiveChoice({this.titled = true, super.key});
+
+  final bool titled;
 
   @override
   Widget build(BuildContext context) {
@@ -49,26 +51,25 @@ class LiveChoice extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Живые данные', style: text.titleMedium),
+        if (titled) Text('Живые данные', style: text.titleMedium),
         choice('По Wi-Fi', live.onWifi, (v) => m.setLive(live.copyWith(onWifi: v))),
         choice('Через мобильный интернет', live.onMobile, (v) => m.setLive(live.copyWith(onMobile: v))),
         const SizedBox(height: 14),
         Text(
-          'Весь город: опоздания всех рейсов, по Wi-Fi каждые ${live.everyOnWifi} с, через мобильный интернет каждые '
-          '${live.everyOnMobile} с. Каждый раз до 4,3 МБ.\n'
+          'Весь город: опоздания всех рейсов, по Wi-Fi раз в ${_often(live.everyOnWifi)}, через мобильный интернет раз в '
+          '${_often(live.everyOnMobile)}. Каждый раз до 4,3 МБ.\n'
           'Экономно: только открытая станция, открытый рейс или поездка и поездка, за которой вы следите. 3-7 КБ за раз.\n'
           'Расписание: из интернета ничего не загружается.',
           style: text.bodySmall,
         ),
         const SizedBox(height: 8),
-        Text(
-          'Загружено с запуска: ${(Online.received / 1048576).toStringAsFixed(1).replaceAll('.', ',')} МБ',
-          style: text.bodySmall,
-        ),
+        Text(usageLine(m), style: text.bodySmall),
       ],
     );
   }
 }
+
+String _often(int seconds) => seconds < 60 ? '$seconds с' : minutes(seconds);
 
 class _Name extends StatelessWidget {
   const _Name(this.text);

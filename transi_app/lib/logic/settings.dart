@@ -1,10 +1,10 @@
-import 'boards.dart';
-
 import 'package:transit_core/transit_core.dart';
 
+import 'boards.dart';
+
 /// Everything that can be set about how the app looks and what it fetches, in one place. The
-/// store keeps what differs from the usual, so a better usual value reaches everybody. Only
-/// [LiveSettings] and the letters of the express mode can be changed on the screen so far.
+/// store keeps what differs from the usual, so a better usual value reaches everybody. The
+/// screen for it is lib/ui/settings_page.dart; what is not there can only be changed here.
 
 /// How the vehicles stand on the map.
 class VehicleLook {
@@ -64,6 +64,21 @@ class VehicleLook {
 
   /// Seconds in which a vehicle slides to its new place when its delay changes.
   final double glide;
+
+  VehicleLook copyWith({double? length, double? maxLength, double? width, bool? sides, double? busesFrom}) =>
+      VehicleLook(
+        length: length ?? this.length,
+        minLength: minLength,
+        maxLength: maxLength ?? this.maxLength,
+        width: width ?? this.width,
+        sides: sides ?? this.sides,
+        side: side,
+        lanes: lanes,
+        railsFrom: railsFrom,
+        busesFrom: busesFrom ?? this.busesFrom,
+        keep: keep,
+        glide: glide,
+      );
 
   StripRule get rule => StripRule(factor: length, least: minLength, most: maxLength);
 
@@ -148,12 +163,12 @@ class ExpressLook {
   /// Seconds in which a board comes, goes or moves to another side of its stop.
   final double glide;
 
-  ExpressLook copyWith({CompassLetters? letters}) => ExpressLook(
+  ExpressLook copyWith({CompassLetters? letters, int? rows, int? within, int? most, double? from}) => ExpressLook(
     letters: letters ?? this.letters,
-    rows: rows,
-    within: within,
-    most: most,
-    from: from,
+    rows: rows ?? this.rows,
+    within: within ?? this.within,
+    most: most ?? this.most,
+    from: from ?? this.from,
     every: every,
     glide: glide,
   );
@@ -212,11 +227,11 @@ class LiveSettings {
   LiveMode mode({required bool wifi}) => wifi ? onWifi : onMobile;
   int every({required bool wifi}) => wifi ? everyOnWifi : everyOnMobile;
 
-  LiveSettings copyWith({LiveMode? onWifi, LiveMode? onMobile}) => LiveSettings(
+  LiveSettings copyWith({LiveMode? onWifi, LiveMode? onMobile, int? everyOnWifi, int? everyOnMobile}) => LiveSettings(
     onWifi: onWifi ?? this.onWifi,
     onMobile: onMobile ?? this.onMobile,
-    everyOnWifi: everyOnWifi,
-    everyOnMobile: everyOnMobile,
+    everyOnWifi: everyOnWifi ?? this.everyOnWifi,
+    everyOnMobile: everyOnMobile ?? this.everyOnMobile,
   );
 
   Map<String, Object> toJson() {
@@ -226,6 +241,46 @@ class LiveSettings {
       if (onMobile != usual.onMobile) 'onMobile': onMobile.name,
       if (everyOnWifi != usual.everyOnWifi) 'everyOnWifi': everyOnWifi,
       if (everyOnMobile != usual.everyOnMobile) 'everyOnMobile': everyOnMobile,
+    };
+  }
+}
+
+/// What the phone tells during a journey, and how early.
+class NoticeSettings {
+  const NoticeSettings({this.leaveAhead = 300, this.getOffAhead = 150, this.off = const {}});
+
+  factory NoticeSettings.fromJson(Map<String, dynamic> j) {
+    const usual = NoticeSettings();
+    return NoticeSettings(
+      leaveAhead: j['leaveAhead'] as int? ?? usual.leaveAhead,
+      getOffAhead: j['getOffAhead'] as int? ?? usual.getOffAhead,
+      off: {for (final n in j['off'] as List<dynamic>? ?? const []) ?NoticeKind.values.asNameMap()[n]},
+    );
+  }
+
+  /// Seconds before it is time to set out, and to get off.
+  final int leaveAhead, getOffAhead;
+
+  /// What is not told. That a plan does not work any more is always told.
+  final Set<NoticeKind> off;
+
+  bool tells(NoticeKind kind) => kind == NoticeKind.broken || !off.contains(kind);
+
+  NoticeSettings copyWith({int? leaveAhead, int? getOffAhead}) =>
+      NoticeSettings(leaveAhead: leaveAhead ?? this.leaveAhead, getOffAhead: getOffAhead ?? this.getOffAhead, off: off);
+
+  NoticeSettings turn(NoticeKind kind, {required bool on}) => NoticeSettings(
+    leaveAhead: leaveAhead,
+    getOffAhead: getOffAhead,
+    off: on ? ({...off}..remove(kind)) : {...off, kind},
+  );
+
+  Map<String, Object> toJson() {
+    const usual = NoticeSettings();
+    return {
+      if (leaveAhead != usual.leaveAhead) 'leaveAhead': leaveAhead,
+      if (getOffAhead != usual.getOffAhead) 'getOffAhead': getOffAhead,
+      if (off.isNotEmpty) 'off': [for (final k in off) k.name],
     };
   }
 }

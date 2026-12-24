@@ -2,10 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../logic/words.dart';
 import 'data_page.dart';
-import 'live_sheet.dart';
 import 'parts.dart';
 
-/// Data use, what the timetable covers, and whose data it is.
+/// What the timetable covers, and whose data it is.
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
@@ -18,8 +17,6 @@ class AboutPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          const LiveChoice(),
-          const Divider(height: 28),
           Text('Расписание на телефоне', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
           Text('${m.info.name} с окрестностями, с ${dayText(first, 0)} по ${dayText(last - 3600, 0)}.'),

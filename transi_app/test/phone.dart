@@ -19,6 +19,19 @@ import 'package:transi/ui/street_layer.dart';
 import 'package:transi/ui/vehicles.dart';
 import 'package:transit_core/transit_core.dart';
 
+const _hbf = PlaceRef('Karlsruhe Hbf', 48.99328, 8.40113);
+
+/// What a traveller in Karlsruhe has saved.
+const usualTrips = [
+  SavedTrip(_hbf, PlaceRef('Stuttgart Hbf', 48.785, 9.18292)),
+  SavedTrip(
+    PlaceRef('Karlsruhe Ebertstraße', 48.99455, 8.39507),
+    PlaceRef('Karlsruhe Mühlburger Tor', 49.0107, 8.3831),
+  ),
+  SavedTrip(PlaceRef('Karlsruhe Europaplatz', 49.00991, 8.39431), _hbf),
+  SavedTrip(_hbf, PlaceRef('Karlsruhe-Durlach', 49.00214, 8.46266)),
+];
+
 /// The whole app on a phone-sized stage, with the real timetable, a clock that the test
 /// sets, and an internet that answers what the test says.
 class Phone {
@@ -91,7 +104,9 @@ class Phone {
     });
     final dir = Directory.systemTemp.createTempSync('transi');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final store = Store(File('${dir.path}/state.json'));
+    final store = Store(File('${dir.path}/state.json'))
+      ..trips = [...usualTrips]
+      ..filters = const Filters(deutschlandticket: true);
     prepare?.call(store);
     final engine = Engine(data), live = LiveState(delays.isEmpty ? 0 : time, delays);
     engine.live = live;

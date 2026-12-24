@@ -83,7 +83,7 @@ class FiltersPage extends StatelessWidget {
         backgroundColor: Colors.white,
         title: const Text('Фильтры'),
         actions: [
-          if (f.count > 0) TextButton(onPressed: () => m.setFilters(const Filters()), child: const Text('Сбросить')),
+          if (f.count > 0) TextButton(onPressed: () => m.setFilters(f.cleared()), child: const Text('Сбросить')),
         ],
       ),
       body: ListView(

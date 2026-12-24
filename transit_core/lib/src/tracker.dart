@@ -425,8 +425,9 @@ class NoticePolicy {
 
   final TrackOptions options;
 
-  /// Seconds between the notice and the moment to set out, or to get off.
-  static const leaveAhead = 300, getOffAhead = 150;
+  /// Seconds between the notice and the moment to set out, or to get off. They may be changed
+  /// while a journey is followed.
+  int leaveAhead = 300, getOffAhead = 150;
 
   /// Platforms are told this long before the departure; earlier they may still change.
   static const trackAhead = 3600;

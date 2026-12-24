@@ -26,8 +26,9 @@ flutter build apk --release --target-platform android-arm64 --split-per-abi
 
 `RunMotion` в `transit_core` считает место рейса в любой момент, `lib/ui/vehicles.dart` двигает полосы и
 находит место номерам. Длина и ширина полос, стороны пути, масштабы и радиус загрузки собраны в
-`VehicleLook` (`lib/logic/settings.dart`): экрана для них ещё нет, значения уже хранятся. Там же
-`ExpressLook` для экспресса: число рейсов в окне, на сколько минут вперёд, с какого масштаба, скорость.
+`VehicleLook` (`lib/logic/settings.dart`). Там же `ExpressLook` для экспресса, `LiveSettings` для живых
+данных и `NoticeSettings` для уведомлений. Экран для них: `lib/ui/settings_page.dart`. Хранится только то,
+что отличается от обычного.
 
 ## Откуда данные
 

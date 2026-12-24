@@ -128,7 +128,7 @@ class _WaysPanelState extends State<WaysPanel> {
     await _addBackups(ways, stale);
     // What the filters cost. A stop on the way is a wish, not a filter that could be dropped.
     if (stale() || _arrive || q.filters.copyWith(via: () => null).count == 0) return;
-    final free = await m.search(q.copyWith(filters: Filters(via: q.filters.via)));
+    final free = await m.search(q.copyWith(filters: q.filters.cleared(keepVia: true)));
     if (stale() || free.isEmpty) return;
     int soonest(List<Journey> all) => all.fold(1 << 40, (a, w) => w.arrival < a ? w.arrival : a);
     if (ways.isEmpty || soonest(free) <= soonest(ways) - 180) {
@@ -590,10 +590,7 @@ class _Price extends StatelessWidget {
               style: const TextStyle(fontSize: 14, height: 1.35),
             ),
           ),
-          TextButton(
-            onPressed: () => m.setFilters(Filters(via: filters.via)),
-            child: const Text('Показать'),
-          ),
+          TextButton(onPressed: () => m.setFilters(filters.cleared(keepVia: true)), child: const Text('Показать')),
         ],
       ),
     );

@@ -276,6 +276,7 @@ String planPath(
       '${options.avoid.isEmpty ? '' : '&transitModes=${kinds.join(',')}'}'
       '${options.extraTransferTime > 0 ? '&additionalTransferTime=${options.extraTransferTime ~/ 60}' : ''}'
       '&maxPreTransitTime=${options.maxWalk}&maxPostTransitTime=${options.maxWalk}'
+      '${options.walkFactor == 1 ? '' : '&pedestrianSpeed=${(1.2 / options.walkFactor).toStringAsFixed(2)}'}'
       '&detailedLegs=false&detailedTransfers=false';
 }
 

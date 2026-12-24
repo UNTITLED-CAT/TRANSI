@@ -12,6 +12,7 @@ import 'logic/service.dart';
 import 'ui/parts.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
+import 'ui/welcome_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -97,7 +98,7 @@ class _TransiAppState extends State<TransiApp> {
         locale: const Locale('ru'),
         supportedLocales: const [Locale('ru')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: const Shell(),
+        home: ListenableBuilder(listenable: m, builder: (_, _) => m.store.isNew ? const WelcomePage() : const Shell()),
       ),
     );
   }

@@ -5,6 +5,7 @@ import '../../logic/clock.dart';
 import '../../logic/data.dart';
 import '../../logic/words.dart';
 import '../parts.dart';
+import '../settings_page.dart';
 import '../shell.dart';
 import '../theme.dart';
 
@@ -25,7 +26,16 @@ class HomePanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Мои поездки', style: Theme.of(context).textTheme.headlineSmall),
+        Row(
+          children: [
+            Expanded(child: Text('Мои поездки', style: Theme.of(context).textTheme.headlineSmall)),
+            IconButton(
+              tooltip: 'Настройки',
+              icon: const Icon(Icons.settings_outlined, color: Hue.accent),
+              onPressed: () => open<void>(context, const SettingsPage()),
+            ),
+          ],
+        ),
         const SizedBox(height: 10),
         if (trips.isEmpty)
           Text('Найдите поездку и нажмите на звезду, она появится здесь.', style: Theme.of(context).textTheme.bodySmall)
