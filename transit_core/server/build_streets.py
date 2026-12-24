@@ -40,16 +40,20 @@ UNITS = 2048
 SIZE = 40075016.7 * math.cos(math.radians(49))  # the width of the world, in metres as they are at 49 degrees north
 WIDE, DETAIL, HOUSES = region.AREA, region.DETAIL, region.HOUSES
 CITY = DETAIL[0]
-SOURCES = {
-    "segment": ("transportation", WIDE, ["geometry", "subtype", "class", "subclass", "names", "road_flags",
-                                         "rail_flags"]),
-    "water": ("base", WIDE, ["geometry", "subtype", "class", "names"]),
-    "land_use": ("base", WIDE, ["geometry", "subtype", "class"]),
-    "land": ("base", WIDE, ["geometry", "subtype", "class"]),
-    "infrastructure": ("base", CITY, ["geometry", "subtype", "class"]),
-    "division": ("divisions", WIDE, ["geometry", "subtype", "class", "names", "population"]),
-    "building": ("buildings", HOUSES, ["geometry", "height"]),
-}
+
+
+def sources(wide, city, houses):
+    return {
+        "segment": ("transportation", wide, ["geometry", "subtype", "class", "subclass", "names", "road_flags",
+                                             "rail_flags"]),
+        "water": ("base", wide, ["geometry", "subtype", "class", "names"]),
+        "land_use": ("base", wide, ["geometry", "subtype", "class"]),
+        "land": ("base", wide, ["geometry", "subtype", "class"]),
+        "infrastructure": ("base", city, ["geometry", "subtype", "class"]),
+        "division": ("divisions", wide, ["geometry", "subtype", "class", "names", "population"]),
+        "building": ("buildings", houses, ["geometry", "height"]),
+    }
+
 
 # The numbers are part of the format, see StreetKind in streets.dart.
 BUILT, FOREST, GREEN, WATER, PLAZA, BUILDING, PLATFORM = range(7)
@@ -71,15 +75,15 @@ STREETS = {
 NO_QUARTER = r"\bTeil\b|\d|Areal|Center|Living|Upper|Kolleg|YOUNIQ|[Bb]ahnhof|Carr[ée]|[Ss]traße$|^Rathaus$"
 
 
-def fetch(folder):
-    """Reads only the parts of the files that touch the region."""
+def fetch(folder, boxes):
+    """Reads only the parts of the files that touch the [boxes] of sources()."""
     import pyarrow as pa, pyarrow.compute as pc, pyarrow.fs as fs
 
     import overture
 
     s3 = overture.store()
     release = f"{overture.BUCKET}{overture.release(s3)}/"
-    for name, (theme, (w, s, e, n), columns) in SOURCES.items():
+    for name, (theme, (w, s, e, n), columns) in boxes.items():
         parts = []
         for f in s3.get_file_info(fs.FileSelector(f"{release}theme={theme}/type={name}/")):
             file = pq.ParquetFile(s3.open_input_file(f.path))
@@ -300,15 +304,18 @@ def signed(out, n):
 
 
 class Level:
-    def __init__(self, zoom, start, areas=(), detail=None):
-        self.zoom, self.start, self.detail = zoom, start, detail
+    """One grade of detail. With [only], a box in tiles, nothing else is kept, and what crosses its
+    edge is there on both sides: squares are drawn even when their neighbours are not there."""
+
+    def __init__(self, zoom, start, areas=(), only=None):
+        self.zoom, self.start, self.only = zoom, start, only
         self.scale = UNITS * 2 ** zoom / SIZE
         side = SIZE / 2 ** zoom
         self.areas = []
         for a in areas:  # only tiles that the data fill
             x0, y0, x1, y1 = (v / side for v in a.bounds)
             self.areas.append([math.ceil(x0), math.ceil(y0), math.floor(x1), math.floor(y1)])
-        self.reach = [shapely.box(*(v * side for v in a)) for a in self.areas]
+        self.reach = [shapely.box(*(v * side for v in a)) for a in self.areas or ([only] if only else [])]
         self.tiles = defaultdict(lambda: defaultdict(list))
         self.points = defaultdict(int)
 
@@ -325,8 +332,21 @@ class Level:
     def _near(self, x0, y0, x1, y1):
         """Whether tiles are needed: those outside of the areas only where their content may reach in."""
         more = 2
+        if self.only:
+            a, b, c, d = self.only
+            return x1 >= a and x0 < c and y1 >= b and y0 < d
         return not self.areas or any(
             x1 >= a - more and x0 < c + more and y1 >= b - more and y0 < d + more for a, b, c, d in self.areas)
+
+    def _home(self, ax, ay, bx, by):
+        """The tile of a step along a line. None: it is not kept."""
+        x, y = (ax + bx) // 2 // UNITS, (ay + by) // 2 // UNITS
+        if self.only:
+            x0, y0, x1, y1 = self.only
+            if max(ax, bx) < x0 * UNITS or min(ax, bx) > x1 * UNITS or max(ay, by) < y0 * UNITS or min(ay, by) > y1 * UNITS:
+                return None
+            x, y = min(max(x, x0), x1 - 1), min(max(y, y0), y1 - 1)
+        return x, y
 
     def add_lines(self, kind, rows):
         """rows: (name, line). A long line is cut at points of its own, near the edges of tiles."""
@@ -338,14 +358,13 @@ class Level:
                 continue
             begin, home, pieces = 0, None, []
             for i in range(1, len(q)):
-                (ax, ay), (bx, by) = q[i - 1], q[i]
-                tile = ((ax + bx) // 2 // UNITS, (ay + by) // 2 // UNITS)
-                if home and tile != home:
+                tile = self._home(*q[i - 1], *q[i])
+                if i > 1 and tile != home:
                     pieces.append((home, q[begin:i]))
                     begin = i - 1
                 home = tile
             for tile, piece in [*pieces, (home, q[begin:])]:
-                if self._near(*tile, *tile):
+                if tile and self._near(*tile, *tile):
                     self.tiles[tile][kind].append((name, [piece]))
                     self.points[kind & 63] += len(piece)
 
@@ -356,7 +375,10 @@ class Level:
             x0, y0, x1, y1 = p.bounds
             tiles = [math.floor(v / side) for v in (x0, y0, x1, y1)]
             if max(x1 - x0, y1 - y0) < .3 * side:
-                tiles = [math.floor(v / 2 / side) for v in (x0 + x1, y0 + y1)] * 2
+                x, y = (math.floor(v / 2 / side) for v in (x0 + x1, y0 + y1))
+                if self.only:
+                    x, y = min(max(x, self.only[0]), self.only[2] - 1), min(max(y, self.only[1]), self.only[3] - 1)
+                tiles = [x, y] * 2
             self._cut(kind, p, *tiles)
 
     def _cut(self, kind, p, x0, y0, x1, y1):
@@ -414,17 +436,16 @@ class Level:
         out += body
 
 
-def main(folder, target):
-    clock = time.time()
+CLOCK = time.time()
 
-    def done(what):
-        print(f"{time.time() - clock:5.0f} s  {what}", flush=True)
 
-    far = Level(8, 0)
-    mid = Level(11, 10.2)
-    near = Level(15, 12.9, [area(b) for b in DETAIL])
+def done(what):
+    print(f"{time.time() - CLOCK:5.0f} s  {what}", flush=True)
+
+
+def collect(folder, far, mid, near):
+    """Puts the map into the levels. Returns the names of places, and the stops that are closed."""
     detail = shapely.buffer(shapely.union_all(near.reach), 300)
-    levels = [far, mid, near]
 
     # Streets and rails.
     geometry, rows = load(folder, "segment")
@@ -604,7 +625,11 @@ def main(folder, target):
             kept[p[2]].append(p)
     places = sorted(p for some in kept.values() for p in some)
     done(f"{len(places)} places")
+    return places, closed_for_works["stops"]
 
+
+def pack(levels, places, stops, bounds):
+    """The bytes of a file. [bounds] is what it covers, as shares of the world."""
     texts = {name for level in levels for t in level.tiles.values() for rows in t.values() for name, _ in rows if name}
     texts = sorted(texts | {p[2] for p in places})
     names = {n: i for i, n in enumerate(texts, 1)}
@@ -612,9 +637,9 @@ def main(folder, target):
         "format": 1,
         "attribution": "© OpenStreetMap contributors, Overture Maps Foundation",
         "units": UNITS,
-        "area": [round(v / SIZE, 8) for v in area(WIDE).bounds],
+        "area": [round(v, 8) for v in bounds],
         "closed": [{"name": s["city"], "lat": s["lat"], "lon": s["lon"], "note": s["note"]}
-                   for s in closed_for_works["stops"]],
+                   for s in stops],
         "levels": [{"tiles": v.zoom, "from": v.start, "areas": v.areas} for v in levels],
     }, separators=(",", ":"), ensure_ascii=False).encode()
     out = bytearray()
@@ -624,18 +649,24 @@ def main(folder, target):
     number(out, len(places))
     for kind, people, name, x, y in places:
         number(out, kind), number(out, names[name]), number(out, -people // 100)
-        number(out, round(x * near.scale)), number(out, round(y * near.scale))
+        number(out, round(x * levels[-1].scale)), number(out, round(y * levels[-1].scale))
     for level in levels:
-        before = len(out)
         level.write(out, names)
-        raw = bytes(out[before:])
-        points = {k: v for k, v in sorted(level.points.items())}
-        print(f"level {level.zoom}: {len(level.tiles)} tiles, {len(raw) / 1e6:.2f} MB, "
-              f"{len(gzip.compress(raw, 9)) / 1e6:.2f} MB packed, points {points}")
-    packed = gzip.compress(bytes(out), 9, mtime=0)
+    return gzip.compress(bytes(out), 9, mtime=0)
+
+
+def main(folder, target):
+    levels = [Level(8, 0), Level(11, 10.2), Level(15, 12.9, [area(b) for b in DETAIL])]
+    places, stops = collect(folder, *levels)
+    for v in levels:
+        print(f"level {v.zoom}: {len(v.tiles)} tiles, points {dict(sorted(v.points.items()))}")
+    packed = pack(levels, places, stops, [v / SIZE for v in area(WIDE).bounds])
     open(target, "wb").write(packed)
-    done(f"{len(texts)} names, {len(out) / 1e6:.2f} MB, {len(packed) / 1e6:.2f} MB packed")
+    done(f"{len(packed) / 1e6:.2f} MB packed")
 
 
 if __name__ == "__main__":
-    fetch(sys.argv[2]) if sys.argv[1] == "--fetch" else main(sys.argv[1], sys.argv[2])
+    if sys.argv[1] == "--fetch":
+        fetch(sys.argv[2], sources(WIDE, CITY, HOUSES))
+    else:
+        main(sys.argv[1], sys.argv[2])

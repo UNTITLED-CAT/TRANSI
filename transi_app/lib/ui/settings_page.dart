@@ -467,6 +467,13 @@ class _LivePage extends StatelessWidget {
           ),
           hint: 'До ${(4.3 * 3600 / live.everyOnMobile).round()} МБ за час с открытым приложением.',
         ),
+      const SizedBox(height: 14),
+      _Switch(
+        'Карта через мобильный интернет',
+        'Новые места докачиваются, пока вы листаете карту, и остаются на телефоне. Экран города занимает до 1 МБ',
+        on: live.mapOnMobile && live.onMobile != LiveMode.timetable,
+        onChanged: live.onMobile == LiveMode.timetable ? null : (on) => m.setLive(live.copyWith(mapOnMobile: on)),
+      ),
     ]);
   }
 }

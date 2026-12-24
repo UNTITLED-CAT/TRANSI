@@ -205,6 +205,7 @@ class LiveSettings {
     this.onMobile = LiveMode.saving,
     this.everyOnWifi = 30,
     this.everyOnMobile = 60,
+    this.mapOnMobile = true,
   });
 
   factory LiveSettings.fromJson(Map<String, dynamic> j) {
@@ -215,6 +216,7 @@ class LiveSettings {
       onMobile: mode('onMobile', usual.onMobile),
       everyOnWifi: j['everyOnWifi'] as int? ?? usual.everyOnWifi,
       everyOnMobile: j['everyOnMobile'] as int? ?? usual.everyOnMobile,
+      mapOnMobile: j['mapOnMobile'] as bool? ?? usual.mapOnMobile,
     );
   }
 
@@ -224,14 +226,25 @@ class LiveSettings {
   /// every 30 seconds.
   final int everyOnWifi, everyOnMobile;
 
+  /// Whether more of the map is fetched over mobile data too. Never in [LiveMode.timetable].
+  final bool mapOnMobile;
+
+  bool mapAllowed({required bool wifi}) => mode(wifi: wifi) != LiveMode.timetable && (wifi || mapOnMobile);
   LiveMode mode({required bool wifi}) => wifi ? onWifi : onMobile;
   int every({required bool wifi}) => wifi ? everyOnWifi : everyOnMobile;
 
-  LiveSettings copyWith({LiveMode? onWifi, LiveMode? onMobile, int? everyOnWifi, int? everyOnMobile}) => LiveSettings(
+  LiveSettings copyWith({
+    LiveMode? onWifi,
+    LiveMode? onMobile,
+    int? everyOnWifi,
+    int? everyOnMobile,
+    bool? mapOnMobile,
+  }) => LiveSettings(
     onWifi: onWifi ?? this.onWifi,
     onMobile: onMobile ?? this.onMobile,
     everyOnWifi: everyOnWifi ?? this.everyOnWifi,
     everyOnMobile: everyOnMobile ?? this.everyOnMobile,
+    mapOnMobile: mapOnMobile ?? this.mapOnMobile,
   );
 
   Map<String, Object> toJson() {
@@ -241,6 +254,7 @@ class LiveSettings {
       if (onMobile != usual.onMobile) 'onMobile': onMobile.name,
       if (everyOnWifi != usual.everyOnWifi) 'everyOnWifi': everyOnWifi,
       if (everyOnMobile != usual.everyOnMobile) 'everyOnMobile': everyOnMobile,
+      if (mapOnMobile != usual.mapOnMobile) 'mapOnMobile': mapOnMobile,
     };
   }
 }

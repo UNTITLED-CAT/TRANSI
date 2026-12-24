@@ -231,6 +231,11 @@ class _TransitMapState extends State<TransitMap> {
   /// Loads at once what the map was moved to, and new delays.
   void _keepLoaded(AppModel m, MapCamera camera) {
     final seen = camera.visibleBounds, had = _loaded;
+    if (!m.store.hidden.contains(MapLayer.streets)) {
+      final (west, north) = Streets.project(seen.north, seen.west);
+      final (east, south) = Streets.project(seen.south, seen.east);
+      m.squares?.show(camera.zoom, west, north, east, south);
+    }
     if (had == null || _asking) return;
     if (identical(m.region, _loadedLive) && had.containsBounds(seen)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());

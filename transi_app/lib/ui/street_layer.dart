@@ -107,6 +107,9 @@ class _Sheet {
   final images = <(int, int), ui.Image>{};
   final asked = <(int, int)>{};
 
+  /// Those that show the map as it was before more of it came.
+  final stale = <(int, int)>{};
+
   void dispose() {
     for (final i in images.values) {
       i.dispose();
@@ -121,6 +124,25 @@ class StreetSheets extends ChangeNotifier {
     : ground = StreetGround(streets, rails: rails),
       side = (256 * ratio).round() {
     names = StreetNames(ground, ratio, textScale);
+    streets.listeners.add(_renew);
+  }
+
+  /// Another part of the map has come: what shows it is drawn anew, and stays until then.
+  void _renew((double, double, double, double) area) {
+    final (west, north, east, south) = area;
+    for (final sheet in _sheets) {
+      final k = 256 * math.pow(2, sheet.zoom) * ratio / side;
+      final changed = Rect.fromLTRB(west * k, north * k, east * k, south * k).inflate(.1);
+      for (final at in sheet.asked.toList()) {
+        if (!changed.overlaps(Rect.fromLTWH(at.$1.toDouble(), at.$2.toDouble(), 1, 1))) continue;
+        sheet.asked.remove(at);
+        sheet.stale.add(at);
+      }
+    }
+    _farView = null;
+    names.isStale = true;
+    _wake();
+    notifyListeners();
   }
 
   final double ratio, textScale;
@@ -163,7 +185,7 @@ class StreetSheets extends ChangeNotifier {
     return v != null &&
         _sheets.isNotEmpty &&
         _sheets.last.zoom == v.zoom &&
-        _missing(_sheets.last, v).isEmpty &&
+        _missing(_sheets.last, v, stale: true).isEmpty &&
         names.fits(v);
   }
 
@@ -229,7 +251,7 @@ class StreetSheets extends ChangeNotifier {
     final sheet = _sheets.last, still = sheet.zoom == v.zoom;
     // Zooming out would ask for ever more squares that nobody will see at rest.
     if (_open < (_moving ? 1 : 2) && (still || v.zoom > sheet.zoom - .3 && bytes + _squareBytes < limit)) {
-      final square = _missing(sheet, v).where((s) => !sheet.asked.contains(s)).firstOrNull;
+      final square = _missing(sheet, v, stale: true).where((s) => !sheet.asked.contains(s)).firstOrNull;
       if (square != null) return _drawSquare(sheet, square);
     }
     if (still && !names.fits(v, 50)) return names.place(v, notifyListeners);
@@ -237,19 +259,20 @@ class StreetSheets extends ChangeNotifier {
     if (!_farFits(v) && !_farAsked) return _drawFar(v);
     // What comes into sight next.
     if (bytes + _squareBytes < limit) {
-      final square = _missing(sheet, v, 150).where((s) => !sheet.asked.contains(s)).firstOrNull;
+      final square = _missing(sheet, v, more: 150, stale: true).where((s) => !sheet.asked.contains(s)).firstOrNull;
       if (square != null) return _drawSquare(sheet, square);
     }
     return null;
   }
 
   /// Squares that [v] needs and that are not there yet, from the middle outwards.
-  List<(int, int)> _missing(_Sheet sheet, StreetView v, [double more = 0]) {
+  /// With [stale] also those that have to be drawn again.
+  List<(int, int)> _missing(_Sheet sheet, StreetView v, {double more = 0, bool stale = false}) {
     final k = math.pow(2, sheet.zoom - v.zoom) * ratio / side;
     final r = v.rect.inflate(more), out = <(int, int)>[];
     for (var y = (r.top * k).floor(); y < r.bottom * k; y++) {
       for (var x = (r.left * k).floor(); x < r.right * k; x++) {
-        if (!sheet.images.containsKey((x, y))) out.add((x, y));
+        if (!sheet.images.containsKey((x, y)) || stale && sheet.stale.contains((x, y))) out.add((x, y));
       }
     }
     final mx = r.center.dx * k - .5, my = r.center.dy * k - .5;
@@ -259,6 +282,7 @@ class StreetSheets extends ChangeNotifier {
 
   Iterable<void> _drawSquare(_Sheet sheet, (int, int) at) sync* {
     sheet.asked.add(at);
+    sheet.stale.remove(at);
     final size = side / ratio;
     final recorder = ui.PictureRecorder(), canvas = Canvas(recorder)..scale(ratio);
     yield* ground.draw(canvas, sheet.zoom, Rect.fromLTWH(at.$1 * size, at.$2 * size, size, size));
@@ -272,6 +296,7 @@ class StreetSheets extends ChangeNotifier {
       picture.dispose();
       _open--;
       if (_gone || !_sheets.contains(sheet)) return image.dispose();
+      sheet.images.remove(at)?.dispose();
       sheet.images[at] = image;
       _tidy();
       notifyListeners();
@@ -291,6 +316,7 @@ class StreetSheets extends ChangeNotifier {
         if (seen && sheet == _sheets.last) continue;
         sheet.images.remove(at)!.dispose();
         sheet.asked.remove(at);
+        sheet.stale.remove(at);
       }
     }
   }
@@ -387,6 +413,7 @@ class StreetSheets extends ChangeNotifier {
   @override
   void dispose() {
     _gone = true;
+    ground.streets.listeners.remove(_renew);
     _rest?.cancel();
     _work?.cancel();
     for (final s in _sheets) {
@@ -482,37 +509,57 @@ class StreetGround {
     });
   }
 
-  /// The levels that show [r] at this zoom, each with the part of [r] that it covers.
-  List<(StreetLevel, Rect, bool)> parts(double zoom, Rect r) {
-    final own = streets.levels.lastWhere((l) => l.areas.isEmpty && zoom >= l.from, orElse: () => streets.levels.first);
-    for (final fine in streets.levels) {
-      if (fine.areas.isEmpty || zoom < fine.from) continue;
-      final k = 256 * math.pow(2, zoom - fine.zoom).toDouble();
-      for (final (x0, y0, x1, y1) in fine.areas) {
+  /// The levels that show [r] at this zoom, each with the parts of [r] that it covers: the finest
+  /// that is there. The last flag tells that the level only stands in, where nothing is complete.
+  List<(StreetLevel, List<Rect>, bool)> parts(double zoom, Rect r) {
+    final out = <(StreetLevel, List<Rect>, bool)>[];
+    var rest = [r];
+    for (final level in streets.levels.reversed) {
+      if (zoom < level.from) continue;
+      final k = 256 * math.pow(2, zoom - level.zoom).toDouble(), own = <Rect>[];
+      for (final (x0, y0, x1, y1) in level.covers) {
         final area = Rect.fromLTRB(x0 * k, y0 * k, x1 * k, y1 * k);
         if (!area.overlaps(r)) continue;
-        final common = area.intersect(r);
-        return [if (common != r) (own, common, true), (fine, common, false)];
+        own.addAll([
+          for (final x in rest)
+            if (x.overlaps(area)) x.intersect(area),
+        ]);
+        rest = [for (final x in rest) ..._without(x, area)];
       }
+      if (own.isNotEmpty) out.add((level, own, false));
+      if (rest.isEmpty) return out;
     }
-    return [(own, r, false)];
+    final own = streets.levels.lastWhere((l) => l.areas.isEmpty && zoom >= l.from, orElse: () => streets.levels.first);
+    return out..add((own, rest, true));
+  }
+
+  /// What is left of [r] without [hole].
+  static List<Rect> _without(Rect r, Rect hole) {
+    if (!r.overlaps(hole)) return [r];
+    final h = r.intersect(hole);
+    return [
+      Rect.fromLTRB(r.left, r.top, r.right, h.top),
+      Rect.fromLTRB(r.left, h.bottom, r.right, r.bottom),
+      Rect.fromLTRB(r.left, h.top, h.left, h.bottom),
+      Rect.fromLTRB(h.right, h.top, r.right, h.bottom),
+    ].where((x) => x.width > 0 && x.height > 0).toList();
   }
 
   /// Draws the part [r] of the world, in logical pixels at [zoom], to the origin of [canvas].
   /// Between two steps other work may run.
   Iterable<void> draw(Canvas canvas, double zoom, Rect r) sync* {
     canvas.drawRect(Offset.zero & r.size, Paint()..color = Hue.land);
-    for (final (level, part, outside) in parts(zoom, r)) {
+    for (final (level, own, standsIn) in parts(zoom, r)) {
       canvas.save();
-      canvas.clipRect(
-        part.shift(-r.topLeft),
-        clipOp: outside ? ui.ClipOp.difference : ui.ClipOp.intersect,
-        doAntiAlias: false,
-      );
+      final path = ui.Path();
+      for (final x in own) {
+        path.addRect(x.shift(-r.topLeft));
+      }
+      canvas.clipPath(path, doAntiAlias: false);
       yield* _drawLevel(canvas, zoom, r, level);
+      if (standsIn) _fade(canvas, zoom, r);
       canvas.restore();
     }
-    _fade(canvas, zoom, r);
     if (_paths.length > _keep) {
       for (final t in _paths.keys.take(_paths.length - _keep).toList()) {
         _paths.remove(t);
@@ -525,7 +572,7 @@ class StreetGround {
     final k = 256 * math.pow(2, zoom).toDouble();
     final (west, north, east, south) = streets.area;
     final area = Rect.fromLTRB(west * k, north * k, east * k, south * k).shift(-r.topLeft);
-    final here = Offset.zero & r.size, wide = area.width * .035;
+    final here = Offset.zero & r.size, wide = area.width * Streets.fading;
     if (area.deflate(wide).intersect(here) == here) return;
     for (final (edge, inwards) in [
       (area.topLeft, const Offset(1, 0)),
@@ -759,9 +806,12 @@ class StreetNames {
   Rect _area = Rect.zero;
   final _words = <(String, _Look), _Word>{};
 
+  /// More of the map has come: there may be more names.
+  bool isStale = false;
+
   /// Whether the names are chosen for all that [v] shows and [more] around it.
   bool fits(StreetView v, [double more = 0]) {
-    if (_zoom != v.zoom) return false;
+    if (isStale || _zoom != v.zoom) return false;
     final r = v.rect.inflate(more);
     return _area.contains(r.topLeft) && _area.contains(r.bottomRight);
   }
@@ -817,6 +867,7 @@ class StreetNames {
 
   /// Finds the places anew for [v]. Between two steps other work may run.
   Iterable<void> place(StreetView v, VoidCallback done) sync* {
+    isStale = false;
     final world = 256 * math.pow(2, v.zoom).toDouble();
     final area = v.rect.inflate(v.size.shortestSide * .55), old = _labels, same = _zoom == v.zoom;
     final out = <_Label>[], kept = <_Label>{};
@@ -928,7 +979,7 @@ class StreetNames {
               if (s == null) continue;
               for (var i = 0; i < s.length; i++) {
                 if (s.names[i] == 0) continue;
-                lines.putIfAbsent(streets.names[s.names[i]], () => []).add([
+                lines.putIfAbsent(t.names[s.names[i]], () => []).add([
                   for (var j = s.start(i); j < s.ends[i]; j += 2)
                     Offset(t.x * side + s.points[j] * k, t.y * side + s.points[j + 1] * k),
                 ]);

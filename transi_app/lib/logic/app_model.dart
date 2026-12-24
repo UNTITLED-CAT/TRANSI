@@ -15,6 +15,7 @@ import 'online.dart';
 import 'packs.dart';
 import 'service.dart';
 import 'settings.dart';
+import 'squares.dart';
 import 'usage.dart';
 import 'words.dart';
 
@@ -29,6 +30,7 @@ class AppModel extends ChangeNotifier {
     required this.info,
     required this.packs,
     this.streets,
+    this.squares,
     this.reopen,
   }) : index = PlaceIndex(data.table),
        _usage = Usage.ofApp(store.file.parent) {
@@ -53,6 +55,9 @@ class AppModel extends ChangeNotifier {
 
   /// The ground of the map, if it is there.
   final Streets? streets;
+
+  /// Fetches more of it where somebody looks.
+  final MapSquares? squares;
 
   Timetable get table => data.table;
   Shapes get shapes => data.shapes;
@@ -122,6 +127,15 @@ class AppModel extends ChangeNotifier {
   void _applyMode(LiveMode? before) {
     final mode = liveMode;
     online.allowed = mode != LiveMode.timetable;
+    if (squares case final s?) {
+      final allowed = store.live.mapAllowed(wifi: wifi);
+      if (allowed && !s.allowed) {
+        s
+          ..allowed = true
+          ..retry();
+      }
+      s.allowed = allowed;
+    }
     if (mode == before) return;
     if (mode == LiveMode.full) unawaited(refreshRegion());
     if (mode == LiveMode.timetable && region.time != 0) {
@@ -625,6 +639,7 @@ class AppModel extends ChangeNotifier {
     pause();
     unawaited(_network?.cancel());
     engine.close();
+    squares?.dispose();
     super.dispose();
   }
 }

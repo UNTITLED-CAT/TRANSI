@@ -36,12 +36,12 @@ def tags(x):
     return {t.get("k"): t.get("v") for t in x.iter("tag")}
 
 
-def ends(segments):
+def ends(segments, box):
     t = pq.read_table(segments, columns=["geometry", "class"])
     g = shapely.from_wkb(t.filter(pc.is_in(t["class"], pa.array(LOCAL)))["geometry"].to_numpy(zero_copy_only=False))
     at = lambda p: (round(p[0], 6), round(p[1], 6))
     used = Counter(at(p) for line in g for p in line.coords)
-    w, s, e, n = CITY
+    w, s, e, n = box
     return [p for line in g for p in map(at, (line.coords[0], line.coords[-1]))
             if used[p] == 1 and w < p[0] < e and s < p[1] < n]
 
@@ -50,8 +50,8 @@ def was_in_use(way):
     return any(tags(v).get("railway") in LOCAL for v in ask(f"way/{way}/history").iter("way"))
 
 
-def main(segments, target):
-    todo, seen, tracks, new, stops = ends(segments), [], {}, set(), {}
+def main(segments, target, box=CITY):
+    todo, seen, tracks, new, stops = ends(segments, box), [], {}, set(), {}
     print(len(todo), "ends of tracks")
     while todo:
         x, y = todo.pop()

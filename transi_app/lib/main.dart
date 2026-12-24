@@ -9,6 +9,7 @@ import 'logic/engine.dart';
 import 'logic/online.dart';
 import 'logic/packs.dart';
 import 'logic/service.dart';
+import 'logic/squares.dart';
 import 'ui/parts.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
@@ -37,6 +38,7 @@ Future<AppModel> _open(Packs packs, Store store, FollowService service, Future<v
     info: region.info,
     packs: packs,
     streets: streets,
+    squares: await MapSquares.open(streets),
     reopen: reopen,
   );
 }

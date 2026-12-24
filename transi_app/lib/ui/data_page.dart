@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../logic/app_model.dart';
 import '../logic/packs.dart';
+import '../logic/squares.dart';
 import '../logic/words.dart';
 import 'parts.dart';
 import 'theme.dart';
@@ -111,11 +112,28 @@ class _DataPageState extends State<DataPage> {
                   : (_failed ? 'Источник данных не отвечает.' : 'Новее пока ничего нет.'),
               style: text.bodySmall,
             ),
+          if (m.squares case final squares?) ...[
+            const Divider(height: 32),
+            Text('Карта, которую вы смотрели', style: text.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              'Улицы докачиваются, пока вы листаете карту, и потом видны без интернета. Пока это работает в '
+              'Баден-Вюртемберге. Хранится до ${MapSquares.limit >> 20} МБ, лишним становится то, что давно не открывали.',
+              style: text.bodySmall,
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(child: Text('На телефоне ${_size(squares.size)}')),
+                TextButton(onPressed: () => setState(squares.clear), child: const Text('Очистить')),
+              ],
+            ),
+          ],
           const Divider(height: 32),
           Text('Другие регионы', style: text.titleMedium),
           const SizedBox(height: 4),
           Text(
-            'На карте и в поиске всегда один регион. Для остальных мест остановки ищутся через интернет.',
+            'В поиске и на табло без интернета всегда один регион. Для остальных мест остановки ищутся через интернет.',
             style: text.bodySmall,
           ),
           const SizedBox(height: 6),

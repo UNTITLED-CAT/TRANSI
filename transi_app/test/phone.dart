@@ -14,6 +14,7 @@ import 'package:transi/logic/engine.dart';
 import 'package:transi/logic/online.dart';
 import 'package:transi/logic/packs.dart';
 import 'package:transi/logic/service.dart';
+import 'package:transi/logic/squares.dart';
 import 'package:transi/main.dart';
 import 'package:transi/ui/street_layer.dart';
 import 'package:transi/ui/vehicles.dart';
@@ -69,6 +70,7 @@ class Phone {
     double ratio = 2,
     bool streets = false,
     Uint8List? Function(String name)? files,
+    MapSquares Function(Directory dir, Streets streets)? squares,
   }) async {
     clock.now = () => time + tester.binding.clock.now().difference(_start).inSeconds;
     clock.exactNow = () => time + tester.binding.clock.now().difference(_start).inMilliseconds / 1000;
@@ -120,6 +122,7 @@ class Phone {
             info: info,
             packs: packs(Directory('${dir.path}/regions'), fetch: files),
             streets: streets ? Phone.streets : null,
+            squares: squares?.call(Directory('${dir.path}/map'), Phone.streets),
           )
           ..region = live
           ..here = here;

@@ -88,9 +88,12 @@ class StreetShapes {
 
 /// A square of the map. Its content is unpacked only when somebody asks for a kind.
 class StreetTile {
-  StreetTile._(this.level, this.x, this.y, this.west, this.north, this.east, this.south, this._bytes);
+  StreetTile._(this.level, this.names, this.x, this.y, this.west, this.north, this.east, this.south, this._bytes);
 
   final StreetLevel level;
+
+  /// What the numbers in [StreetShapes.names] mean.
+  final List<String> names;
   final int x, y;
 
   /// How far the content reaches, in tiles from the origin of the world.
@@ -142,11 +145,60 @@ class StreetLevel {
   /// Units along the side of a tile.
   final int units;
 
-  /// What the level covers, in tiles: (x0, y0, x1, y1), the last ones excluded. Empty: all.
+  /// What the file says that the level covers, in tiles: (x0, y0, x1, y1), the last ones
+  /// excluded. Empty: all that the map has.
   final List<(int, int, int, int)> areas;
 
+  /// Where every tile is complete, also those that came with other pieces.
+  final covers = <(int, int, int, int)>[];
+
   final _tiles = <int, StreetTile>{};
+
+  /// Tiles at the rim of one file that gave way to the complete ones of another.
+  final _under = <int, StreetTile>{};
   var _reach = 0;
+
+  /// Whether all tiles from (x0, y0) up to but without (x1, y1) are there.
+  bool has(int x0, int y0, int x1, int y1) {
+    var rest = [(x0, y0, x1, y1)];
+    for (final (a, b, c, d) in covers) {
+      if (rest.isEmpty) break;
+      rest = [
+        for (final (l, t, r, u) in rest)
+          if (a >= r || c <= l || b >= u || d <= t)
+            (l, t, r, u)
+          else ...[
+            if (t < b) (l, t, r, b),
+            if (d < u) (l, d, r, u),
+            if (l < a) (l, math.max(t, b), a, math.min(u, d)),
+            if (c < r) (c, math.max(t, b), r, math.min(u, d)),
+          ],
+      ];
+    }
+    return rest.isEmpty;
+  }
+
+  bool _isWhole(StreetTile t) => covers.any((c) => t.x >= c.$1 && t.y >= c.$2 && t.x < c.$3 && t.y < c.$4);
+
+  void _add(StreetLevel piece) {
+    for (final MapEntry(key: at, value: t) in piece._tiles.entries) {
+      final had = _tiles[at];
+      if (had != null && _isWhole(had)) continue;
+      if (had != null) _under[at] = had;
+      _tiles[at] = t;
+    }
+    covers.addAll(piece.covers);
+    _reach = math.max(_reach, piece._reach);
+  }
+
+  void _remove(StreetLevel piece) {
+    piece.covers.forEach(covers.remove);
+    for (final MapEntry(key: at, value: t) in piece._tiles.entries) {
+      if (!identical(_tiles[at], t)) continue;
+      final under = _under.remove(at);
+      under == null ? _tiles.remove(at) : _tiles[at] = under;
+    }
+  }
 
   Iterable<StreetTile> get tiles => _tiles.values;
 
@@ -161,9 +213,10 @@ class StreetLevel {
   }
 }
 
-/// A street map of the region that needs no internet, made by server/build_streets.py.
+/// A street map that needs no internet, made by server/build_streets.py. It can grow by pieces
+/// from server/build_squares.py, which are such maps too.
 class Streets {
-  Streets._(this.attribution, this.area, this.levels, this.names, this.places, this.closed);
+  Streets._(this.attribution, this.area, this.levels, this._places, this._closed);
 
   factory Streets.read(Uint8List unpacked) {
     final r = _Reader(unpacked);
@@ -199,6 +252,7 @@ class Streets {
       for (final (x, y, over, size) in rows) {
         level._tiles[x << 20 | y] = StreetTile._(
           level,
+          names,
           x,
           y,
           x - over[0] / 16,
@@ -221,31 +275,91 @@ class Streets {
           s['note'] as String,
         ),
     ];
-    return Streets._(
-      head['attribution'] as String,
-      (area[0], area[1], area[2], area[3]),
-      levels,
-      names,
-      places,
-      closed,
-    );
+    // Near its edges the map fades, so it is not complete there.
+    final rim = (area[2] - area[0]) * fading;
+    for (final level in levels) {
+      final n = 1 << level.zoom;
+      int up(double v) => ((v + rim) * n).ceil();
+      int down(double v) => ((v - rim) * n).floor();
+      level.covers.addAll(
+        level.areas.isEmpty ? [(up(area[0]), up(area[1]), down(area[2]), down(area[3]))] : level.areas,
+      );
+      level.covers.removeWhere((c) => c.$1 >= c.$3 || c.$2 >= c.$4);
+    }
+    return Streets._(head['attribution'] as String, (area[0], area[1], area[2], area[3]), levels, places, closed);
   }
+
+  /// The share of its width over which a map becomes empty ground at each of its edges.
+  static const fading = .035;
 
   /// Must be shown wherever the map is.
   final String attribution;
 
-  /// Where the data end: west, north, east and south as shares of the world.
+  /// Where the data of the file itself end: west, north, east and south as shares of the world.
   final (double, double, double, double) area;
 
   /// From the coarsest to the finest.
   final List<StreetLevel> levels;
-  final List<String> names;
+  final List<StreetPlace> _places;
+  final List<ClosedStop> _closed;
+  final _pieces = <Streets>{};
+
+  /// Told of every part of the map that changed, as [area] is given.
+  final listeners = <void Function((double, double, double, double) area)>[];
 
   /// The important ones first.
-  final List<StreetPlace> places;
+  late List<StreetPlace> places = _places;
 
   /// Stops that are closed for works.
-  final List<ClosedStop> closed;
+  late List<ClosedStop> closed = _closed;
+
+  /// Lays more of the map beside what is there, or finer over coarser.
+  void add(Streets piece) {
+    if (!_pieces.add(piece)) return;
+    for (final p in piece.levels) {
+      var own = levels.where((l) => l.zoom == p.zoom).firstOrNull;
+      if (own == null) {
+        // Not a level of the file, so it is no ground to fall back on: see [StreetLevel.areas].
+        own = StreetLevel._(p.zoom, p.from, p.units, p.areas);
+        levels
+          ..add(own)
+          ..sort((a, b) => a.zoom - b.zoom);
+      }
+      own._add(p);
+    }
+    _changed(piece);
+  }
+
+  /// The level with tiles of this zoom, if there is one.
+  StreetLevel? level(int zoom) => levels.where((l) => l.zoom == zoom).firstOrNull;
+
+  void remove(Streets piece) {
+    if (!_pieces.remove(piece)) return;
+    for (final p in piece.levels) {
+      levels.firstWhere((l) => l.zoom == p.zoom)._remove(p);
+    }
+    _changed(piece);
+  }
+
+  void _changed(Streets piece) {
+    if (piece._places.isNotEmpty) {
+      places = [..._places, for (final p in _pieces) ...p._places]
+        ..sort((a, b) {
+          final kinds = a.kind.index - b.kind.index;
+          return kinds != 0 ? kinds : b.people - a.people;
+        });
+    }
+    if (piece._closed.isNotEmpty) {
+      final seen = <(String, int, int)>{};
+      closed = [
+        for (final s in [..._closed, for (final p in _pieces) ...p._closed])
+          if (seen.add((s.name, (s.lat * 1e4).round(), (s.lon * 1e4).round()))) s,
+      ];
+    }
+    for (final tell in [...listeners]) {
+      tell(piece.area);
+    }
+  }
 
   /// A place on the map as shares of the world in Web Mercator.
   static (double, double) project(double lat, double lon) {

@@ -8,7 +8,13 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [transit_core/server/**, .github/workflows/data.yml, "!transit_core/server/publish.py"]
+    # Changes to the map alone wait for the next scheduled run.
+    paths:
+      - transit_core/server/region*
+      - transit_core/server/build_region.py
+      - transit_core/server/build_pack.py
+      - transit_core/server/build_shapes.py
+      - transit_core/server/match_tracks.py
 
 permissions:
   contents: read

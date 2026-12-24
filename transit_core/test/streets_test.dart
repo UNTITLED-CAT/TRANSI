@@ -28,7 +28,7 @@ void main() {
         for (final deck in StreetDeck.values) {
           final s = t.shapes(kind, deck);
           for (var i = 0; i < (s?.length ?? 0); i++) {
-            if (name != null && streets.names[s!.names[i]] != name) continue;
+            if (name != null && t.names[s!.names[i]] != name) continue;
             for (var k = s!.start(i); k + 3 < s.ends[i]; k += 2) {
               final ax = t.x + s.points[k] / l.units - px, ay = t.y + s.points[k + 1] / l.units - py;
               final bx = t.x + s.points[k + 2] / l.units - px, by = t.y + s.points[k + 3] / l.units - py;
@@ -122,7 +122,7 @@ void main() {
             final s = t.shapes(kind, deck);
             if (s == null) continue;
             expect(s.ends.last, s.points.length);
-            expect(s.names.every((i) => i < streets.names.length), isTrue);
+            expect(s.names.every((i) => i < t.names.length), isTrue);
             for (var i = 0; i < s.points.length; i += 2) {
               final x = t.x + s.points[i] / level.units, y = t.y + s.points[i + 1] / level.units;
               if (x < t.west || x > t.east || y < t.north || y > t.south) fail('$kind leaves tile ${t.x} ${t.y}');
@@ -136,5 +136,40 @@ void main() {
   test('the file stays small', () {
     expect(file.lengthSync(), lessThan(6.3e6));
     expect(streets.attribution, contains('OpenStreetMap'));
+  });
+
+  test('a map grows by pieces and gives them back', () {
+    final own = Streets.read(Uint8List.fromList(gzip.decode(file.readAsBytesSync())));
+    final all = File('test/map/267-175-c27abd41942e.map').readAsBytesSync();
+    const sizes = [211971, 34930, 30693];
+    var at = 0;
+    final [mid, a, b] = [
+      for (final n in sizes) Streets.read(Uint8List.fromList(gzip.decode(Uint8List.sublistView(all, at, at += n)))),
+    ];
+    final near = own.level(15)!, wide = own.level(11)!, tiles = near.tiles.length, places = own.places.length;
+    bool has(int x, int y, int to) => near.has(x * 8, y * 8, to * 8, y * 8 + 8);
+    expect(wide.has(267 * 4, 175 * 4, 268 * 4, 176 * 4), isFalse);
+    expect((has(2139, 1406, 2140), near.has(17130, 11240, 17140, 11250)), (false, true));
+    final told = <(double, double, double, double)>[];
+    own.listeners.add(told.add);
+    [mid, a, b].forEach(own.add);
+    expect(told, [mid.area, a.area, b.area]);
+    expect(wide.has(267 * 4, 175 * 4, 268 * 4, 176 * 4), isTrue);
+    // Both together, but nothing beyond.
+    expect((has(2139, 1406, 2141), has(2138, 1406, 2141)), (true, false));
+    expect(near.tiles.length, greaterThan(tiles + 50));
+    expect(own.places.length, greaterThan(places));
+    expect(own.places.map((p) => p.name), containsAll(['Landau in der Pfalz', 'Karlsruhe']));
+    // A tile knows the names of its own file.
+    final names = [
+      for (final t in b.level(15)!.tiles)
+        for (final kind in StreetKind.values)
+          for (final n in t.shapes(kind)?.names ?? const <int>[])
+            if (n > 0) t.names[n],
+    ];
+    expect(names, isNotEmpty);
+    [b, mid, a].forEach(own.remove);
+    expect((near.tiles.length, own.places.length), (tiles, places));
+    expect(wide.has(267 * 4, 175 * 4, 268 * 4, 176 * 4), isFalse);
   });
 }
