@@ -90,7 +90,8 @@ class Follower {
       if (book!.version != _bound) _bind();
     }
     for (final ride in journey!.rides) {
-      final late = trips[ride.run]?.live?.arrival[ride.alight] ?? 0;
+      // One who only starts to follow does not know yet how late a ride is that should have ended.
+      final known = trips[ride.run], late = known == null ? 7200 : known.live?.arrival[ride.alight] ?? 0;
       if (ride.to.arrival + late < now - 60 || ride.from.departure > now + 3 * 3600) continue;
       // What only comes later does not change every half a minute.
       final own = 'live ${ride.run}';
@@ -209,10 +210,10 @@ class Follower {
   }
 
   /// Whether [other] follows the very same trips.
-  bool isSameWay(Follower other) {
-    String? key(Journey? j) => j?.rides.map((r) => '${r.tripId} ${r.date}').join(',');
-    return journey != null && key(journey) == key(other.journey);
-  }
+  bool isSameWay(Follower other) => journey != null && way == other.way;
+
+  /// The trips of the journey, by names that mean the same in every process.
+  String? get way => journey?.rides.map((r) => '${r.tripId} ${r.date}').join(',');
 
   /// Until when nothing has to be watched: null close to the start and on the way. In between a look
   /// every few hours takes in what has changed, and one after midnight, when tomorrow is today.

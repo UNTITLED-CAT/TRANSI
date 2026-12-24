@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart' show Distance, LatLng;
 import 'package:material_ui/material_ui.dart';
 import 'package:transi/logic/clock.dart' as clock;
 import 'package:transi/logic/data.dart';
+import 'package:transi/logic/settings.dart';
 import 'package:transi/ui/map_layers.dart';
 import 'package:transi/ui/panels/home_panel.dart';
 import 'package:transi/ui/panels/journey_panel.dart';
@@ -50,6 +51,27 @@ void main() {
     await s.tap(find.byType(TripBar));
     expect(find.byType(WayCard), findsAtLeastNWidgets(2));
     expect(find.text('Ebertstraße'), findsOneWidget);
+    await s.close();
+  });
+
+  testWidgets('the nearest trip stands on the map once, always or never', (tester) async {
+    final s = await Phone.open(tester, evening, here: home), bar = find.byType(TripBar);
+    expect(s.model.store.tripBar, TripBarMode.once);
+    await s.section('Поездки');
+    await s.section('Карта');
+    expect(bar, findsNothing);
+    s.model.setTripBar(TripBarMode.always);
+    await s.settle();
+    expect(bar, findsOneWidget);
+    await s.section('Поездки');
+    await s.section('Карта');
+    expect(bar, findsOneWidget);
+    await s.tap(find.byTooltip('Скрыть поездку'));
+    expect(bar, findsNothing);
+    s.model.setTripBar(TripBarMode.never);
+    await s.settle();
+    expect(bar, findsNothing);
+    expect((Store(s.model.store.file)..load()).tripBar, TripBarMode.never);
     await s.close();
   });
 

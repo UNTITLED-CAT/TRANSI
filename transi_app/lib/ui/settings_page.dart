@@ -237,6 +237,15 @@ class _MapSettingsState extends State<_MapSettings> {
       layer(MapLayer.unsure, 'Транспорт без живых данных', 'Его полосы бледнее'),
       layer(MapLayer.buses, 'Автобусы', ''),
       layer(MapLayer.streets, 'Улицы', ''),
+      _Group(
+        'Моя поездка над меню',
+        Segments(
+          options: const {TripBarMode.always: 'Всегда', TripBarMode.once: 'Один раз', TripBarMode.never: 'Никогда'},
+          value: m.store.tripBar,
+          onChanged: m.setTripBar,
+        ),
+        hint: 'Ближайшая из сохранённых поездок. «Один раз»: после запуска, пока вы не откроете что-нибудь другое.',
+      ),
       _Details([
         _Preview(look),
         _Scale(

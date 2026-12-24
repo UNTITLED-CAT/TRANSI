@@ -556,7 +556,7 @@ class NoticePolicy {
 
     final f = s.faster;
     if (f != null) {
-      final key = f.rides.map((r) => r.run).join(',');
+      final key = f.rides.map((r) => '${r.tripId} ${r.date}').join(',');
       if (key != _faster) out.add(Notice(NoticeKind.faster, s, ways: [f]));
       _faster = key;
     }
@@ -578,14 +578,14 @@ class NoticePolicy {
         yield Notice(NoticeKind.leave, s, ride: r, platform: trips[r.ride.run]?.tracks[r.ride.board]?.$1);
       }
     }
-    if (s.stage == Stage.aboard && now >= r.arrival - getOffAhead && _said.add('off ${r.ride.run}')) {
+    if (s.stage == Stage.aboard && now >= r.arrival - getOffAhead && _said.add('off ${s.current}')) {
       yield Notice(NoticeKind.getOff, s, ride: r, platform: trips[r.ride.run]?.tracks[r.ride.alight]?.$1);
     }
-    for (final x in s.rides.skip(s.stage == Stage.aboard ? s.current + 1 : s.current)) {
+    for (final (i, x) in s.rides.indexed.skip(s.stage == Stage.aboard ? s.current + 1 : s.current)) {
       final (track, planned) = trips[x.ride.run]?.tracks[x.ride.board] ?? ('', null);
       if (planned == null || x.departure - now > trackAhead) continue;
       // Back to the planned platform is news too, but only for one who heard of the other.
-      final key = 'track ${x.ride.run}', last = _track[key] ?? planned;
+      final key = '$i', last = _track[key] ?? planned;
       if (track == last) continue;
       _track[key] = track;
       yield Notice(NoticeKind.track, s, ride: x, platform: track);
@@ -593,4 +593,27 @@ class NoticePolicy {
   }
 
   final _track = <String, String>{};
+
+  /// What was told of this journey, for one who goes on in another process. Rides go by their place in
+  /// the journey: the numbers of runs may be others there.
+  Map<String, Object> toJson() => {
+    'said': [..._said],
+    'risk': _risk.name,
+    'change': ?_change,
+    'told': _told,
+    'faster': _faster,
+    'live': ?_hadLive,
+    'track': _track,
+  };
+
+  /// Takes up what [toJson] gave.
+  void restore(Map<String, dynamic> j) {
+    _said.addAll((j['said'] as List<dynamic>).cast<String>());
+    _risk = Risk.values.byName(j['risk'] as String);
+    _change = j['change'] as int?;
+    _told = j['told'] as int;
+    _faster = j['faster'] as String;
+    _hadLive = j['live'] as bool?;
+    _track.addAll((j['track'] as Map<String, dynamic>).cast<String, String>());
+  }
 }

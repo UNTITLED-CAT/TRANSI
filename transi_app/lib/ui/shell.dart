@@ -12,6 +12,7 @@ import '../logic/clock.dart';
 import '../logic/beyond.dart';
 import '../logic/chain.dart';
 import '../logic/data.dart';
+import '../logic/settings.dart';
 import 'over_map.dart';
 import 'panels/chain_panel.dart';
 import 'panels/far_run_panel.dart';
@@ -236,6 +237,11 @@ class ShellState extends State<Shell> {
   final nextRides = ValueNotifier<Map<SavedTrip, List<Journey>>>(const {});
   bool _asking = false, _again = false;
 
+  /// Since the app started the traveller has gone on from the map with the bar of the nearest trip, and
+  /// has closed that bar while it was set to this.
+  bool _tripSeen = false;
+  TripBarMode? _tripClosed;
+
   /// The views of the present section, the visible one last.
   List<_Entry> get _views => _piles[_section]!;
   _Entry get _top => _views.last;
@@ -414,11 +420,14 @@ class ShellState extends State<Shell> {
     _switch(Section.trips, keep: false);
   }
 
-  void _keep() => _top
-    // The lowest height may be another one next time.
-    ..height = _extent.value <= _line + .01 ? null : _extent.value
-    ..scroll = _scroll?.hasClients ?? false ? _scroll!.offset : 0
-    ..camera = _map.camera;
+  void _keep() {
+    if (_section == Section.map) _tripSeen = true;
+    _top
+      // The lowest height may be another one next time.
+      ..height = _extent.value <= _line + .01 ? null : _extent.value
+      ..scroll = _scroll?.hasClients ?? false ? _scroll!.offset : 0
+      ..camera = _map.camera;
+  }
 
   void _restore({bool move = true}) {
     if (!mounted) return;
@@ -543,8 +552,10 @@ class ShellState extends State<Shell> {
       return JourneyBar(m.status, onTap: f.journey == null ? m.stopFollowing : toFollowed);
     }
     if (_section != Section.map || _top.view is RunView || _top.view is FarRunView) return null;
+    final mode = m.store.tripBar;
+    if (mode == TripBarMode.never || mode == _tripClosed || mode == TripBarMode.once && _tripSeen) return null;
     if (!m.store.trips.any((t) => m.covers(t.from, t.to))) return null;
-    return TripBar(onTap: (t) => plan(t.from, t.to));
+    return TripBar(onTap: (t) => plan(t.from, t.to), onClose: () => setState(() => _tripClosed = mode));
   }
 
   double _barHeight(BuildContext context, Widget? bar) => switch (bar) {

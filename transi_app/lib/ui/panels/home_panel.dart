@@ -253,9 +253,10 @@ bool _isFar(BuildContext context, SavedTrip trip, List<Journey> ways) {
 
 /// The nearest trip in one line, over the menu.
 class TripBar extends StatelessWidget {
-  const TripBar({required this.onTap, super.key});
+  const TripBar({required this.onTap, required this.onClose, super.key});
 
   final ValueChanged<SavedTrip> onTap;
+  final VoidCallback onClose;
 
   static const height = 52.0;
 
@@ -272,7 +273,7 @@ class TripBar extends StatelessWidget {
         child: InkWell(
           onTap: () => onTap(trip),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.only(left: 16),
             child: Row(
               children: [
                 if (ways.isNotEmpty) ...[RideChip(ways.first.rides.first, size: 13), const SizedBox(width: 10)],
@@ -306,6 +307,11 @@ class TripBar extends StatelessWidget {
                     _isFar(context, trip, ways) ? 'через интернет' : 'рейсов нет',
                     style: const TextStyle(color: Hue.soft),
                   ),
+                IconButton(
+                  tooltip: 'Скрыть поездку',
+                  icon: const Icon(Icons.close, size: 20, color: Hue.soft),
+                  onPressed: onClose,
+                ),
               ],
             ),
           ),
