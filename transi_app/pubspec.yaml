@@ -1,7 +1,7 @@
 name: transi
 description: Public transport on the phone, with an offline timetable.
 publish_to: 'none'
-version: 0.10.0+10
+version: 0.11.0+11
 
 environment:
   sdk: ^3.14.4

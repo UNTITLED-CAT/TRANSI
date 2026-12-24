@@ -29,6 +29,10 @@ enum Compass {
   const Compass(this.up, this.right);
 
   final int up, right;
+
+  /// The side that a way leads to, so much up and so much to the right.
+  static Compass towards(double up, double right) =>
+      values.reduce((a, b) => b.up * up + b.right * right > a.up * up + a.right * right ? b : a);
 }
 
 /// Where the lines of a place go: the side of the world on which their last stop lies, seen from

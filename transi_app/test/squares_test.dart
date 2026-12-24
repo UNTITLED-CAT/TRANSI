@@ -27,6 +27,10 @@ void main() {
       final all = File('$_source/$name').readAsBytesSync();
       return answer(name, size == null ? all : Uint8List.sublistView(all, from, from + size));
     },
+    fetchOpen: (zoom, x, y) async {
+      asked.add('open $zoom $x $y');
+      return File('../transit_core/test/forest-14-8574-5640.pbf').readAsBytesSync();
+    },
   )..allowed = allowed;
 
   /// Looks at the middle between the two small parts, and waits until everything has come.
@@ -126,5 +130,34 @@ void main() {
     expect(live.copyWith(mapOnMobile: false).mapAllowed(wifi: false), isFalse);
     expect(live.copyWith(onWifi: LiveMode.timetable).mapAllowed(wifi: true), isFalse);
     expect(LiveSettings.fromJson(live.copyWith(mapOnMobile: false).toJson()).mapOnMobile, isFalse);
+  });
+
+  test('where we have no squares the open map stands in, and stays on the phone', () async {
+    var streets = region(), s = open(streets);
+    final (x, y) = (8801.5 / 16384, 5374.5 / 16384);
+    Future<void> there(double zoom) async {
+      s.show(zoom, x - .00001, y - .00001, x + .00001, y + .00001);
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+    }
+
+    await there(15);
+    expect(asked.where((a) => a.startsWith('open')), ['open 14 8801 5374']);
+    expect(streets.level(14)!.has(8801, 5374, 8802, 5375), isTrue);
+    expect(s.isOpenSeen, isTrue);
+    s.dispose();
+
+    streets = region();
+    s = open(streets, allowed: false);
+    await there(15);
+    expect(asked.where((a) => a.startsWith('open')), hasLength(1));
+    expect(streets.level(14)!.has(8801, 5374, 8802, 5375), isTrue);
+    s.dispose();
+
+    // At home our own map is enough.
+    asked.clear();
+    s = open(region());
+    await look(s);
+    expect(asked.where((a) => a.startsWith('open')), isEmpty);
+    s.dispose();
   });
 }

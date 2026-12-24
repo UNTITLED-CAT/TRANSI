@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart' show MapCamera;
 import 'package:material_ui/material_ui.dart';
 import 'package:transit_core/transit_core.dart';
 
+import '../logic/beyond.dart';
 import '../logic/settings.dart';
 import '../logic/words.dart';
 import 'theme.dart';
@@ -27,8 +28,14 @@ class VehicleMark {
   int _beforeTime = 0;
   double _since = 0;
 
+  /// Metres from the start of the way now to the start of that one.
+  double _shift = 0;
+
   Run get run => _motion.run;
-  bool get live => _motion.live != null;
+
+  /// Delays of long ago say little.
+  bool get live => _motion.live != null && !_isOld;
+  bool _isOld = false;
 
   /// Which place it has beside the others on the same track: 0 is next to the track. The second
   /// number is where it goes to, the first where it is on the way there.
@@ -55,6 +62,23 @@ class VehicleMark {
   /// The strip on the screen, in the direction of travel.
   List<Offset> get strip => _seen ? _strip : const [];
 
+  void _go(RunMotion motion, int liveTime, double now) {
+    final had = _motion.way, way = motion.way;
+    _shift = 0;
+    var same = identical(had, way);
+    if (!same) {
+      // A new answer from the internet can begin at another stop of the same way.
+      final a = way.points.indexOf(had.points.first), b = had.points.indexOf(way.points.first);
+      same = a >= 0 || b >= 0;
+      if (same) _shift = a >= 0 ? way.at[a] : -had.at[b];
+    }
+    _before = same ? _motion : null;
+    _beforeTime = _liveTime;
+    _since = now;
+    _motion = motion;
+    _liveTime = liveTime;
+  }
+
   (double, double) _reach(double now, StripRule rule, double glide) {
     final here = _motion.stripAt(now, age: now.toInt() - _liveTime, rule: rule), old = _before;
     if (old == null) return here;
@@ -64,7 +88,9 @@ class VehicleMark {
       return here;
     }
     final k = Curves.easeInOut.transform(f), was = old.stripAt(now, age: now.toInt() - _beforeTime, rule: rule);
-    return (was.$1 + (here.$1 - was.$1) * k, was.$2 + (here.$2 - was.$2) * k);
+
+    final a = was.$1 + _shift, b = was.$2 + _shift;
+    return ((a + (here.$1 - a) * k).clamp(0, _motion.way.length), (b + (here.$2 - b) * k).clamp(0, _motion.way.length));
   }
 }
 
@@ -79,6 +105,7 @@ class VehicleView {
     required this.own,
     required this.taken,
     this.names = const [],
+    this.isBeyond,
   });
 
   final MapCamera camera;
@@ -96,6 +123,10 @@ class VehicleView {
 
   /// What a number must not hide, and the names that it hides only where there is no other room.
   final List<Rect> taken, names;
+
+  /// Whether the internet stands in for a timetable at a place, given as shares of the world.
+  /// There only its vehicles are shown, and elsewhere only the others. Null: nowhere.
+  final bool Function(double x, double y)? isBeyond;
 
   bool pale(VehicleMark v) => own.isNotEmpty && !own.contains(v.run);
 }
@@ -128,8 +159,17 @@ class VehicleScene extends ChangeNotifier {
   RouteWay _way(Timetable table, Shapes shapes, Pattern p) =>
       _ways[p] ??= RouteWay(table, p, shape: (i) => shapes.between(p.stops[i], p.stops[i + 1]));
 
-  /// Puts these runs on the map. Those that were there go on from where they are.
-  void load(Timetable table, Shapes shapes, Iterable<Run> runs, LiveState Function(Run) live, double now) {
+  /// Puts these runs on the map. Those that were there go on from where they are. The internet knew
+  /// those of [far] at [farTime].
+  void load(
+    Timetable table,
+    Shapes shapes,
+    Iterable<Run> runs,
+    LiveState Function(Run) live,
+    double now, {
+    List<FarRun> far = const [],
+    int farTime = 0,
+  }) {
     final gone = _marks.keys.toSet(), renewed = !identical(shapes, _shapes);
     _shapes = shapes;
     for (final run in runs) {
@@ -141,12 +181,13 @@ class VehicleScene extends ChangeNotifier {
         _marks[run] = VehicleMark(p.line, motion, state.time);
         continue;
       }
-      old
-        .._before = old._motion
-        .._beforeTime = old._liveTime
-        .._since = now
-        .._motion = motion
-        .._liveTime = state.time;
+      old._go(motion, state.time, now);
+    }
+    for (final (:run, :online, :motion) in far) {
+      gone.remove(run);
+      final mark = _marks[run] ??= VehicleMark(online.line, motion, farTime);
+      if (!identical(mark._motion, motion)) mark._go(motion, farTime, now);
+      mark._isOld = now - farTime > LiveState.maxAge;
     }
     gone.forEach(_marks.remove);
   }
@@ -197,6 +238,11 @@ class VehicleScene extends ChangeNotifier {
       }
 
       final middle = (a + b) / 2;
+      if (view.isBeyond case final isBeyond? when !view.own.contains(v.run)) {
+        final (lat, lon) = way.pointAt(middle);
+        final (x, y) = Streets.project(lat, lon);
+        if (isBeyond(x, y) != Beyond.isFar(v.run)) continue;
+      }
       // Far outside, however the way bends.
       if (!screen.inflate((b - a) / 2 * perMetre * 1.05 + 40).contains(at(middle))) continue;
       final bare = [at(a)];
@@ -456,7 +502,7 @@ class _Number {
 }
 
 Color _colour(VehicleView view, VehicleMark v) {
-  final c = lineColor(view.shapes, v.line.name, v.line.mode, v.line.operator);
+  final c = colorOf(view.shapes, v.line);
   return view.pale(v) ? Color.lerp(c, Colors.white, .62)! : c;
 }
 

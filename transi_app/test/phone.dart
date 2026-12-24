@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:transi/logic/app_model.dart';
+import 'package:transi/logic/beyond.dart';
 import 'package:transi/logic/cells.dart';
 import 'package:transi/logic/clock.dart' as clock;
 import 'package:transi/logic/data.dart';
@@ -77,6 +78,7 @@ class Phone {
     FollowService? service,
     CellStore Function(Directory dir, String source)? cells,
     Future<void> Function()? reopen,
+    bool beyond = false,
   }) async {
     clock.now = () => time + tester.binding.clock.now().difference(_start).inSeconds;
     clock.exactNow = () => time + tester.binding.clock.now().difference(_start).inMilliseconds / 1000;
@@ -118,12 +120,13 @@ class Phone {
     prepare?.call(store);
     final engine = Engine(data), live = LiveState(delays.isEmpty ? 0 : time, delays);
     engine.live = live;
+    final net = Online(get: (p) async => online?.call(p));
     final model =
         AppModel(
             data,
             DirectEngine(engine),
             store,
-            Online(get: (p) async => online?.call(p)),
+            net,
             service ?? FollowService(),
             info: info,
             packs: packs(Directory('${dir.path}/regions'), fetch: files),
@@ -131,6 +134,7 @@ class Phone {
             cells: cells?.call(Directory('${dir.path}/times'), data.table.source),
             base: (pack: _asset('pack'), shapes: _asset('shapes')),
             squares: squares?.call(Directory('${dir.path}/map'), Phone.streets),
+            beyond: beyond ? Beyond(net, Directory('${dir.path}/stops')) : null,
             reopen: reopen,
           )
           ..region = live

@@ -49,18 +49,22 @@ class SquareIndex {
   final squares = <(int, int), SquareFile>{};
 }
 
-/// A piece of the map that can be fetched by itself: tile [x], [y] of [zoom].
-typedef _Piece = ({int zoom, int x, int y});
+/// A piece of the map that can be fetched by itself: tile [x], [y] of [zoom]. An [open] one is not
+/// ours, see [OpenTiles].
+typedef _Piece = ({int zoom, int x, int y, bool open});
 
 /// Fetches the map where somebody looks at it, and keeps it on the phone: what was seen once is
 /// there without internet too. It lays the pieces into [streets].
 class MapSquares {
-  MapSquares(this.dir, this.streets, {this.fetch = download});
+  MapSquares(this.dir, this.streets, {this.fetch = download, this.fetchOpen = _downloadOpen});
 
   static Future<MapSquares> open(Streets streets) async =>
       MapSquares(Directory('${(await getApplicationSupportDirectory()).path}/map'), streets);
 
   static const source = 'https://github.com/UNTITLED-CAT/TRANSI/releases/download/map/';
+
+  /// The street map of others, for places where there is none of our own.
+  static const openSource = 'https://tiles.openfreemap.org/';
 
   /// Zooms of the pieces: all together, a whole square, and a part of one with every street.
   static const _far = 0, _mid = 9, _near = 12;
@@ -77,8 +81,17 @@ class MapSquares {
   /// Null when the source does not answer.
   final Future<Uint8List?> Function(String name, {int from, int? size}) fetch;
 
+  /// The same for a tile of [openSource]: packed as it came, or null.
+  final Future<Uint8List?> Function(int zoom, int x, int y) fetchOpen;
+
   /// Whether something may be fetched now.
   bool allowed = false;
+
+  /// Whether data are to be saved.
+  bool isThrifty = false;
+
+  /// Whether a part of what the map shows was made by others.
+  bool get isOpenSeen => _wanted.any((p) => p.open && _here[p] != null);
 
   SquareIndex? _index;
   bool _opened = false, _gone = false;
@@ -111,12 +124,13 @@ class MapSquares {
   }
 
   List<_Piece> _need(double zoom, double west, double north, double east, double south) {
-    final out = <_Piece>[(zoom: _far, x: 0, y: 0)];
-    void grid(int z) {
+    final out = <_Piece>[(zoom: _far, x: 0, y: 0, open: false)];
+    void grid(int z, {bool open = false}) {
       final n = 1 << z, some = <_Piece>[];
       for (var y = (north * n).floor(); y <= (south * n).floor(); y++) {
         for (var x = (west * n).floor(); x <= (east * n).floor(); x++) {
-          some.add((zoom: z, x: x, y: y));
+          final p = (zoom: z, x: x, y: y, open: open);
+          if (!open || _isMissing(p, west, north, east, south)) some.add(p);
         }
       }
       final mx = (west + east) / 2 * n - .5, my = (north + south) / 2 * n - .5;
@@ -127,13 +141,31 @@ class MapSquares {
     // A little before the map needs them.
     if (zoom >= 10) grid(_mid);
     if (zoom >= 12.7) grid(_near);
+    // Where we have no squares.
+    grid(OpenTiles.gradeOf(zoom, thrifty: isThrifty), open: true);
     return out;
+  }
+
+  /// Whether some of our own squares are missing in the part of this piece that is seen.
+  bool _isMissing(_Piece p, double west, double north, double east, double south) {
+    final up = p.zoom - _mid, squares = _index!.squares;
+    if (up >= 0) return !squares.containsKey((p.x >> up, p.y >> up));
+    const n = 1 << _mid;
+    final k = 1 << -up;
+    for (var y = math.max(p.y * k, (north * n).floor()); y < (p.y + 1) * k && y <= south * n; y++) {
+      for (var x = math.max(p.x * k, (west * n).floor()); x < (p.x + 1) * k && x <= east * n; x++) {
+        if (!squares.containsKey((x, y))) return true;
+      }
+    }
+    return false;
   }
 
   /// Whether the map already has what can be seen of a piece, for instance from the file of the
   /// region.
   bool _has(_Piece p) {
-    final (zoom, k) = p.zoom == _mid ? (11, 4) : (15, 8);
+    // The tiles of our own levels that lie in the piece.
+    final zoom = p.zoom == _mid || p.zoom == 10 ? 11 : 15, k = 1 << math.max(0, zoom - p.zoom);
+    if (p.zoom < _mid) return false;
     final n = 1 << zoom;
     final (_, west, north, east, south) = _view!;
     return streets
@@ -207,11 +239,11 @@ class MapSquares {
       if (_busy.length >= 3) return;
       if (_here.containsKey(p) || _busy.contains(p)) continue;
       if (now() - (_failed[p] ?? -1 << 40) < 60) continue;
-      final at = _find(p);
-      if (at == null || p.zoom != _far && _has(p)) continue;
+      final at = p.open ? null : _find(p);
+      if (at == null && !p.open || p.zoom != _far && _has(p)) continue;
       _busy.add(p);
       unawaited(
-        _load(p, at.$1, at.$2).whenComplete(() {
+        (at == null ? _loadOpen(p) : _load(p, at.$1, at.$2)).whenComplete(() {
           _busy.remove(p);
           if (!_gone) _next();
         }),
@@ -219,7 +251,46 @@ class MapSquares {
     }
   }
 
-  static String _nameOf(_Piece p) => '${p.zoom}-${p.x}-${p.y}';
+  static String _nameOf(_Piece p) => '${p.open ? 'o' : ''}${p.zoom}-${p.x}-${p.y}';
+
+  /// Tiles of others change little: one from the phone is used for three months.
+  static const _openAge = 90 * 86400;
+
+  Future<void> _loadOpen(_Piece p) async {
+    final file = File('${dir.path}/${_nameOf(p)}.pbf');
+    var body = file.existsSync() ? file.readAsBytesSync() : null;
+    // The time of the file says when it came: it is the first to go when room is needed.
+    if (allowed && (body == null || now() - file.lastModifiedSync().millisecondsSinceEpoch ~/ 1000 > _openAge)) {
+      final fresh = await fetchOpen(p.zoom, p.x, p.y);
+      if (_gone) return;
+      if (fresh != null) _put('${_nameOf(p)}.pbf', body = fresh);
+    }
+    if (body == null) {
+      _failed[p] = now();
+      return;
+    }
+    try {
+      final (zoom: z, :x, :y, open: _) = p;
+      final raw = await _convert(body, z, x, y);
+      if (_gone) return;
+      final piece = Streets.read(raw);
+      streets.add(piece);
+      _here[p] = piece;
+      _forget();
+    } on Object {
+      _failed[p] = now();
+      if (file.existsSync()) file.deleteSync();
+    }
+  }
+
+  static Future<Uint8List> _convert(Uint8List body, int z, int x, int y) => Isolate.run(
+    () => streetsOfTile(
+      body.length > 1 && body[0] == 0x1f && body[1] == 0x8b ? Uint8List.fromList(gzip.decode(body)) : body,
+      z,
+      x,
+      y,
+    ),
+  );
 
   Future<void> _load(_Piece p, SquareFile file, int part) async {
     final print = file.name.split('-').last.split('.').first, name = '${_nameOf(p)}.$print';
@@ -264,7 +335,7 @@ class MapSquares {
   void _forget() {
     for (final p in _here.keys.toList()) {
       if (_here.length <= _most) return;
-      if (p.zoom != _near || _wanted.contains(p)) continue;
+      if (p.zoom < _near && !p.open || _wanted.contains(p)) continue;
       if (_here.remove(p) case final s?) streets.remove(s);
     }
   }
@@ -323,6 +394,27 @@ class MapSquares {
   void dispose() {
     _gone = true;
     _soon?.cancel();
+  }
+
+  static String? _openPath;
+
+  /// The path of the tiles has a date in it, which the source tells.
+  static Future<Uint8List?> _downloadOpen(int zoom, int x, int y) async {
+    if (_openPath == null) {
+      final body = await download('planet', source: openSource);
+      if (body == null) return null;
+      try {
+        final packed = body.length > 1 && body[0] == 0x1f && body[1] == 0x8b;
+        final about = jsonDecode(utf8.decode(packed ? gzip.decode(body) : body)) as Map<String, dynamic>;
+        final path = (about['tiles'] as List<dynamic>).first as String;
+        if (!path.startsWith(openSource)) return null;
+        _openPath = path.substring(openSource.length);
+      } on Object {
+        return null;
+      }
+    }
+    final name = _openPath!.replaceFirst('{z}', '$zoom').replaceFirst('{x}', '$x').replaceFirst('{y}', '$y');
+    return download(name, source: openSource);
   }
 
   /// Reads [size] bytes of a file at the source, or all of it.

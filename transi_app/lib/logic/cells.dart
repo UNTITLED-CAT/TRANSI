@@ -115,6 +115,15 @@ class CellStore {
     return _split(c, kept);
   }
 
+  /// Whether [load] would find something for this cell, now or in a moment.
+  Future<bool> has(Cell c) async =>
+      _file(c).existsSync() ||
+      allowed &&
+          now() - (_failed[c] ?? -1 << 40) >= 60 &&
+          await _ready() &&
+          _index!.source == _source &&
+          _index!.find(c) != null;
+
   /// The cells that a followed journey needs beside the region. They are on the phone since it was
   /// found, so this needs no internet.
   Future<List<CellBytes>> following(Followed? f, RegionInfo info, Timetable region) async {

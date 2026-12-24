@@ -48,12 +48,32 @@ String changesText(Journey j) {
 String shortName(String full) {
   // Some sources name the town twice: "Pforzheim Turnplatz,Pforzheim".
   final name = full.replaceFirstMapped(RegExp(r'^(\S+) (.+?), ?\1$'), (m) => '${m[1]} ${m[2]}');
-  if (_city case (final before, final after)) {
+  for (final (before, after) in [?_city, ?_beyond]) {
     final s = name.replaceFirst(before, '').replaceFirst(after, '');
-    return s.isEmpty ? name : s;
+    if (s != name && s.isNotEmpty) return s;
   }
   return name;
 }
+
+/// Learns from the stops of a town beyond the region how their names carry it: "Berlin, Frobenstr."
+/// and "Alexanderstr. (Berlin)".
+void learnTown(Iterable<String> stops) {
+  final all = stops.toList(), often = <String, int>{};
+  final town = RegExp(r'^([A-ZÄÖÜ][^ ,()]+),? (?=[A-ZÄÖÜ0-9])|\(([A-ZÄÖÜ][^()]+)\)$');
+  for (final s in all) {
+    if (town.firstMatch(s) case final m?) often.update(m[1] ?? m[2]!, (n) => n + 1, ifAbsent: () => 1);
+  }
+  final found = {
+    for (final MapEntry(:key, :value) in often.entries)
+      if (value >= 8 && value * 4 > all.length) key,
+  };
+  if (_learnt.containsAll(found)) return;
+  final any = (_learnt..addAll(found)).map(RegExp.escape).join('|');
+  _beyond = (RegExp('^($any),? +(?=[A-ZÄÖÜ0-9])'), RegExp('(, ($any)| \\(($any)\\))\$'));
+}
+
+final _learnt = <String>{};
+(RegExp, RegExp)? _beyond;
 
 /// Says how the stops of the city begin, such as "Karlsruhe" and "KA".
 set cityNames(List<String> names) {

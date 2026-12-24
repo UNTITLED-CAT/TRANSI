@@ -68,7 +68,7 @@ class LineBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final back = lineColor(ModelScope.of(context).shapes, line.name, line.mode, line.operator);
+    final back = colorOf(ModelScope.of(context).shapes, line);
     return DecoratedBox(
       decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(4)),
       child: Padding(

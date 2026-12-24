@@ -72,6 +72,10 @@ Color lineColor(Shapes shapes, String line, Mode mode, [String? operator]) {
   return own != null ? Color(0xFF000000 | own) : farColor(null, mode);
 }
 
+/// The colour of a line, wherever it was found.
+Color colorOf(Shapes shapes, Line line) =>
+    line is OnlineLine ? farColor(line.colour, line.mode) : lineColor(shapes, line.name, line.mode, line.operator);
+
 /// The colour of a line in another city, where the same numbers mean other lines.
 Color farColor(int? own, Mode mode) {
   // White and black say that nobody chose one.

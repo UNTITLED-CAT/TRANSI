@@ -36,22 +36,28 @@ class RouteWay {
 
   factory RouteWay(Timetable table, Pattern pattern, {List<Point>? Function(int pos)? shape}) {
     Point stop(int i) => (table.lat[pattern.stops[i]], table.lon[pattern.stops[i]]);
-    final points = <Point>[], at = <double>[], stops = Float64List(pattern.length);
+    return RouteWay.of([
+      if (pattern.length < 2) [stop(0)],
+      for (var i = 0; i + 1 < pattern.length; i++) shape?.call(i) ?? [stop(i), stop(i + 1)],
+    ]);
+  }
+
+  /// The way made of the [ways] from each stop to the next one.
+  factory RouteWay.of(List<List<Point>> ways) {
+    final points = <Point>[], at = <double>[], stops = Float64List(ways.length + 1);
     void add(Point p) {
       if (points.isNotEmpty && points.last == p) return;
       at.add(points.isEmpty ? 0 : at.last + distance(points.last.$1, points.last.$2, p.$1, p.$2));
       points.add(p);
     }
 
-    for (var i = 0; i + 1 < pattern.length; i++) {
-      final way = shape?.call(i) ?? [stop(i), stop(i + 1)];
+    for (final (i, way) in ways.indexed) {
       add(way.first);
       // Where the ways on both sides of a stop do not meet, the vehicle halts at the end of the first.
       if (i == 0) stops[0] = at.last;
       way.skip(1).forEach(add);
       stops[i + 1] = at.last;
     }
-    if (points.isEmpty) add(stop(0));
     return RouteWay._(points, Float64List.fromList(at), stops);
   }
 
@@ -104,6 +110,11 @@ class RunMotion {
     }
     arrival = Float64List.fromList([for (final t in arr) (base + t).toDouble()]);
     departure = Float64List.fromList([for (final t in dep) (base + t).toDouble()]);
+    _spread();
+  }
+
+  /// The same for a run that no timetable on the phone has, with the times as they are now.
+  RunMotion.at(this.run, this.way, this.arrival, this.departure, {this.live}) {
     _spread();
   }
 

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:transit_core/transit_core.dart';
 
+import 'beyond.dart';
 import 'boards.dart';
 import 'cells.dart';
 import 'chain.dart';
@@ -35,6 +36,7 @@ class AppModel extends ChangeNotifier {
     this.streets,
     this.squares,
     this.cells,
+    this.beyond,
     this.base,
     List<CellBytes> joined = const [],
     this.reopen,
@@ -44,6 +46,9 @@ class AppModel extends ChangeNotifier {
       _joined[c.at] = c;
     }
     cityNames = info.prefixes;
+    beyond?.onNews = () {
+      if (!_gone) notifyListeners();
+    };
     service.onUpdate = _fromService;
     if (store.followed != null) _follow(store.followed!);
   }
@@ -70,6 +75,9 @@ class AppModel extends ChangeNotifier {
 
   /// Has the timetable of the places around.
   final CellStore? cells;
+
+  /// What the internet knows where there is no timetable.
+  final Beyond? beyond;
 
   /// The files of the region, to begin with when places around come to it.
   final ({Uint8List pack, Uint8List shapes})? base;
@@ -150,6 +158,7 @@ class AppModel extends ChangeNotifier {
     final mode = liveMode;
     online.allowed = mode != LiveMode.timetable;
     if (squares case final s?) {
+      s.isThrifty = mode != LiveMode.full;
       final allowed = store.live.mapAllowed(wifi: wifi);
       if (allowed && !s.allowed) {
         s
@@ -357,7 +366,14 @@ class AppModel extends ChangeNotifier {
   /// region are not at hand, the first [ask] places are asked for online, once a minute each.
   Future<List<List<BoardRow>>> mapBoards(List<PlaceRef> places, {int ask = 0}) async {
     // A few more than are shown: with delays from online the order changes.
-    final t = now(), look = store.express, own = await engine.ask(_boards(places, t, look.rows + 5));
+    final t = now(), look = store.express, far = [for (final p in places) beyond?.rows(p)];
+    // What only the internet knows has its departures already.
+    final all = places, rowsOf = <PlaceRef, List<BoardRow>>{};
+    places = [
+      for (final (i, p) in all.indexed)
+        if (far[i] == null) p,
+    ];
+    final own = places.isEmpty ? const <List<Departure>>[] : await engine.ask(_boards(places, t, look.rows + 5));
     if (!region.isFresh(t) && liveMode == LiveMode.full) {
       await Future.wait([
         for (final p in places.take(ask))
@@ -371,18 +387,47 @@ class AppModel extends ChangeNotifier {
       ]);
     }
     _calls.removeWhere((_, c) => t - c.$1 > 300);
+    for (final (i, p) in places.indexed) {
+      rowsOf[p] = boardRows(table, own[i], _calls[p]?.$2 ?? const []);
+    }
     return [
-      for (final (i, p) in places.indexed)
-        boardRows(
-          table,
-          own[i],
-          _calls[p]?.$2 ?? const [],
-        ).where((r) => r.time >= t - 20 && r.time < t + look.within * 60).take(look.rows).toList(),
+      for (final (i, p) in all.indexed)
+        (far[i] ?? rowsOf[p]!).where((r) => r.time >= t - 20 && r.time < t + look.within * 60).take(look.rows).toList(),
     ];
   }
 
+  /// The stops in a part of the map, and about how many departures each has.
+  Iterable<(PlaceRef, int)> stopsIn(double south, double west, double north, double east) sync* {
+    bool seen(double lat, double lon) => lat < north && lat > south && lon < east && lon > west;
+    for (final p in index.places) {
+      if (seen(p.lat, p.lon) && !isBeyond(p.lat, p.lon)) yield (PlaceRef.of(p), p.calls);
+    }
+    for (final p in beyond?.places ?? const <FarPlace>[]) {
+      if (seen(p.ref.lat, p.ref.lon) && isBeyond(p.ref.lat, p.ref.lon)) yield (p.ref, p.calls);
+    }
+  }
+
+  /// From which zoom on the internet is asked for vehicles.
+  double get beyondFrom => liveMode == LiveMode.full ? Beyond.trafficFrom : Beyond.trafficSaving;
+
+  /// Whether the internet stands in for a timetable here.
+  bool isBeyond(double lat, double lon) {
+    final b = beyond;
+    if (b == null || b.cells.isEmpty) return false;
+    final (x, y) = Streets.project(lat, lon);
+    return isBeyondAt(x, y);
+  }
+
+  /// The same for shares of the world.
+  bool isBeyondAt(double x, double y) {
+    if (!(beyond?.isAt(x, y) ?? false)) return false;
+    final (lat, lon) = Streets.unproject(x, y);
+    return !isInGermany(lat, lon) || !info.hasAll(lat, lon) && !_joined.containsKey(cellAt(lat, lon));
+  }
+
   /// Where the lines go from a stop on the map.
-  Directions directions(PlaceRef place) => _directions[place] ??= Directions.of(table, place.stops(index));
+  Directions directions(PlaceRef place) => beyond?.directions(place) ?? _own(place);
+  Directions _own(PlaceRef place) => _directions[place] ??= Directions.of(table, place.stops(index));
   final _directions = <PlaceRef, Directions>{};
 
   final _calls = <PlaceRef, (int, List<OnlineCall>)>{};
@@ -516,19 +561,60 @@ class AppModel extends ChangeNotifier {
 
   /// The map shows this part of the world: its timetable is fetched when the map rests there.
   void show(double zoom, double west, double north, double east, double south) {
+    final before = _view;
+    _view = (zoom, west, north, east, south);
+    if (before == _view) return;
     _soon?.cancel();
-    if (cells == null || zoom < 11.5) return;
-    final seen = [
-      for (final (x, y) in cellsIn(west, north, east, south))
-        if (!_joined.containsKey((x, y)) &&
-            ![
-              for (final v in [math.max(north, y / 1024), math.min(south, (y + 1) / 1024)])
-                for (final u in [math.max(west, x / 1024), math.min(east, (x + 1) / 1024)]) Streets.unproject(u, v),
-            ].every((p) => info.hasAll(p.$1, p.$2)))
-          (x, y),
-    ];
-    if (seen.isNotEmpty) _soon = Timer(const Duration(milliseconds: 700), () => unawaited(reach(seen)));
+    if (cells == null && beyond == null || zoom < 11.5) return;
+    _soon = Timer(const Duration(milliseconds: 700), () => unawaited(lookAround()));
   }
+
+  (double, double, double, double, double)? _view;
+
+  /// Fetches the timetable of what the map shows. Where there is none, the internet has to do.
+  Future<void> lookAround() async {
+    final view = _view;
+    if (view == null) return;
+    final (zoom, west, north, east, south) = view;
+    final seen = _unknown(west, north, east, south);
+    if (seen.isNotEmpty) await reach(seen);
+    final b = beyond;
+    if (b == null || _gone || _view != view) return;
+    final missing = <Cell>{};
+    for (final c in _unknown(west, north, east, south)) {
+      if (!(await cells?.has(c) ?? false)) missing.add(c);
+    }
+    // Across the border the timetable has only a few trains.
+    missing.addAll([
+      for (final (x, y) in cellsIn(west, north, east, south))
+        if (_corners(x, y, west, north, east, south).any((p) => !isInGermany(p.$1, p.$2))) (x, y),
+    ]);
+    if (_gone) return;
+    await b.look(
+      zoom,
+      west,
+      north,
+      east,
+      south,
+      missing,
+      traffic: store.mapBoards || !store.hidden.contains(MapLayer.vehicles),
+      every: liveMode == LiveMode.full ? math.max(60, store.live.every(wifi: wifi)) : null,
+    );
+  }
+
+  /// The corners of what is seen of a cell, as latitude and longitude.
+  static List<(double, double)> _corners(int x, int y, double west, double north, double east, double south) => [
+    for (final v in [math.max(north, y / 1024), math.min(south, (y + 1) / 1024)])
+      for (final u in [math.max(west, x / 1024), math.min(east, (x + 1) / 1024)]) Streets.unproject(u, v),
+  ];
+
+  /// The cells in a part of the map that neither the region nor a cell on the phone covers.
+  List<Cell> _unknown(double west, double north, double east, double south) => [
+    for (final (x, y) in cellsIn(west, north, east, south))
+      if (!_joined.containsKey((x, y)) &&
+          !_corners(x, y, west, north, east, south).every((p) => info.hasAll(p.$1, p.$2)))
+        (x, y),
+  ];
 
   static Iterable<Cell> _cellsOf(RegionInfo info, Iterable<(double, double)> points) => {
     for (final (lat, lon) in points)
@@ -548,7 +634,8 @@ class AppModel extends ChangeNotifier {
       _cellsOf(info, [for (final r in j.rides) (r.from.lat, r.from.lon)]);
 
   /// Whether the phone has everything that stops here.
-  bool _hasAll(double lat, double lon) => info.contains(lat, lon) || _joined.containsKey(cellAt(lat, lon));
+  bool _hasAll(double lat, double lon) =>
+      (info.contains(lat, lon) || _joined.containsKey(cellAt(lat, lon))) && isInGermany(lat, lon);
 
   // Beyond the region ---------------------------------------------------------------------
 
@@ -570,7 +657,11 @@ class AppModel extends ChangeNotifier {
 
   /// Stops all over the country, or null without an answer.
   Future<List<PlaceRef>?> farPlaces(String text) async {
-    final near = here ?? PlaceRef(info.name, info.lat, info.lon);
+    // Who looks at another town means a stop there.
+    final near = switch (camera) {
+      (final lat, final lon, _) when isBeyond(lat, lon) => PlaceRef('', lat, lon),
+      _ => here ?? PlaceRef(info.name, info.lat, info.lon),
+    };
     final answer = await online.get(placesPath(text, near.lat, near.lon));
     if (answer == null) return null;
     return [
@@ -592,6 +683,12 @@ class AppModel extends ChangeNotifier {
     );
     final answer = await online.get(path);
     return answer == null ? null : readPlan(answer, q.from.name, q.to.name);
+  }
+
+  /// A trip that no timetable on the phone has, with all its stops, or null without an answer.
+  Future<OnlineWhole?> farTrip(String id) async {
+    final answer = await online.get(tripPath(id));
+    return answer == null ? null : readWhole(answer, id);
   }
 
   /// Departures at a place that the region does not have, or null without an answer.

@@ -8,11 +8,13 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:material_ui/material_ui.dart';
 import 'package:transit_core/transit_core.dart';
 
+import '../logic/beyond.dart';
 import '../logic/chain.dart';
 import '../logic/data.dart';
 import 'over_map.dart';
 import 'panels/chain_panel.dart';
 import 'panels/far_panel.dart';
+import 'panels/far_run_panel.dart';
 import 'panels/home_panel.dart';
 import 'panels/journey_panel.dart';
 import 'panels/map_panel.dart';
@@ -78,6 +80,21 @@ class RunView extends View {
 
   @override
   Widget panel() => RunPanel(run, board: board, alight: alight, online: online);
+}
+
+/// A trip that only the internet knows.
+class FarRunView extends View {
+  const FarRunView(this.trip, this.line, {this.run});
+
+  /// The trip as the source calls it.
+  final String trip;
+  final Line line;
+
+  /// Its number on the map, when it was touched there.
+  final Run? run;
+
+  @override
+  Widget panel() => FarRunPanel(trip, line, run: run);
 }
 
 class WaysView extends View {
@@ -493,7 +510,7 @@ class ShellState extends State<Shell> {
       if (_top.view is FollowedView) return null;
       return JourneyBar(m.status, onTap: f.journey == null ? m.stopFollowing : toFollowed);
     }
-    if (_section != Section.map || _top.view is RunView) return null;
+    if (_section != Section.map || _top.view is RunView || _top.view is FarRunView) return null;
     if (!m.store.trips.any((t) => m.covers(t.from, t.to))) return null;
     return TripBar(onTap: (t) => plan(t.from, t.to));
   }
@@ -577,8 +594,11 @@ class ShellState extends State<Shell> {
                 top.view is StationView ? replace(StationView(p)) : push(StationView(p));
               },
               onVehicle: (r) {
-                if (top.view case RunView(:final run) when run == r) return;
-                top.view is RunView ? replace(RunView(r)) : push(RunView(r));
+                if (top.view case RunView(:final run) || FarRunView(run: final run?) when run == r) return;
+                final far = m.beyond?.find(r);
+                if (far == null && Beyond.isFar(r)) return;
+                final next = far == null ? RunView(r) : FarRunView(far.trip, far.line, run: r);
+                top.view is RunView || top.view is FarRunView ? replace(next) : push(next);
               },
             ),
           ),

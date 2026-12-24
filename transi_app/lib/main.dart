@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import 'logic/app_model.dart';
+import 'logic/beyond.dart';
 import 'logic/cells.dart';
 import 'logic/data.dart';
 import 'logic/engine.dart';
@@ -32,17 +33,19 @@ Future<AppModel> _open(Packs packs, Store store, FollowService service, Future<v
     IsolateEngine.start(region.pack, region.shapes, joined),
     RegionData.streets(region.streets),
   ).wait;
+  final online = Online();
   return AppModel(
     data.join(joined),
     engine,
     store,
-    Online(),
+    online,
     service,
     info: region.info,
     packs: packs,
     streets: streets,
     squares: await MapSquares.open(streets),
     cells: cells,
+    beyond: await Beyond.open(online),
     base: (pack: region.pack, shapes: region.shapes),
     joined: joined,
     reopen: reopen,

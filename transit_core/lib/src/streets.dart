@@ -343,11 +343,16 @@ class Streets {
 
   void _changed(Streets piece) {
     if (piece._places.isNotEmpty) {
-      places = [..._places, for (final p in _pieces) ...p._places]
-        ..sort((a, b) {
-          final kinds = a.kind.index - b.kind.index;
-          return kinds != 0 ? kinds : b.people - a.people;
-        });
+      // A city is in the pieces of several zooms.
+      final seen = <(StreetPlaceKind, String, int, int)>{};
+      places =
+          [
+            for (final s in [..._places, for (final p in _pieces) ...p._places])
+              if (seen.add((s.kind, s.name, (s.x * 8192).round(), (s.y * 8192).round()))) s,
+          ]..sort((a, b) {
+            final kinds = a.kind.index - b.kind.index;
+            return kinds != 0 ? kinds : b.people - a.people;
+          });
     }
     if (piece._closed.isNotEmpty) {
       final seen = <(String, int, int)>{};

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:transit_core/transit_core.dart';
 
 import '../logic/app_model.dart';
+import '../logic/beyond.dart';
 import '../logic/boards.dart';
 import '../logic/clock.dart';
 import '../logic/data.dart';
@@ -28,6 +29,8 @@ class MapShow {
     this.alight,
     this.journey,
     this.live,
+    this.far,
+    this.farRun,
     this.followed = false,
     this.around = false,
   });
@@ -42,6 +45,10 @@ class MapShow {
   /// The delays to draw the own runs with. Without it those of the region count.
   final LiveState? live;
 
+  /// A trip that only the internet knows, and its number while its vehicle is on the map.
+  final OnlineWhole? far;
+  final Run? farRun;
+
   /// The journey is under way.
   final bool followed;
 
@@ -51,14 +58,15 @@ class MapShow {
   /// What the camera goes to. As long as it stays the same, the map stays where it is.
   Object? get target {
     if (journey case final j?) return j.rides.map((r) => '${r.run}:${r.board}:${r.alight}').join(',');
+    if (far case final f?) return f.id;
     return run != null ? (run, alight) : station;
   }
 
   /// Only the own rides are on the map.
-  bool get alone => (journey != null || run != null) && !around;
+  bool get alone => (journey != null || run != null || far != null) && !around;
 
   /// The runs that matter.
-  Set<Run> get runs => {?run, ...?journey?.rides.map((r) => r.run)};
+  Set<Run> get runs => {?run, ?farRun, ...?journey?.rides.map((r) => r.run)};
 
   /// The ways of the traveller, one for every ride.
   List<(Line, List<Point>)> ways(AppModel m) => [
@@ -67,6 +75,7 @@ class MapShow {
         final p = m.table.patternOf(r);
         return (p.line, m.shapes.along(m.table, p, board ?? 0, alight ?? p.length - 1));
       }(),
+    if (far case final f?) (f.line, f.way),
     for (final r in journey?.rides ?? const <Ride>[])
       () {
         final p = m.table.patternOf(r.run);
@@ -130,6 +139,7 @@ class _TransitMapState extends State<TransitMap> {
   LatLngBounds? _loaded;
   LiveState? _loadedLive;
   Timetable? _loadedTable;
+  int? _loadedFar;
 
   // Boards in the express mode.
   final _rows = <PlaceRef, List<BoardRow>>{};
@@ -197,16 +207,29 @@ class _TransitMapState extends State<TransitMap> {
       _again = true;
       return;
     }
+    // Where the internet stands in for a timetable its answers grow old.
+    unawaited(ModelScope.read(context).lookAround());
     _asking = true;
     try {
       do {
         _again = false;
         final m = ModelScope.read(context), b = _around(m.store.vehicles.keep), region = m.region, table = m.table;
-        final runs = await m.vehicles(b.south, b.west, b.north, b.east);
+        final runs = await m.vehicles(b.south, b.west, b.north, b.east), beyond = m.beyond;
         if (!mounted) return;
-        final own = widget.show.runs, live = widget.show.live, fresh = region.isFresh(now());
+        final own = {...widget.show.runs.where((r) => !Beyond.isFar(r))},
+            live = widget.show.live,
+            fresh = region.isFresh(now());
         final others = fresh ? region : const LiveState.none();
-        scene.load(m.table, m.shapes, {...own, ...runs}, (r) => own.contains(r) ? live ?? others : others, exactNow());
+        scene.load(
+          m.table,
+          m.shapes,
+          {...own, ...runs},
+          (r) => own.contains(r) ? live ?? others : others,
+          exactNow(),
+          far: beyond?.runs ?? const [],
+          farTime: beyond?.time ?? 0,
+        );
+        _loadedFar = beyond?.version;
         _loaded = b;
         _loadedLive = region;
         _loadedTable = table;
@@ -238,7 +261,12 @@ class _TransitMapState extends State<TransitMap> {
     if (!m.store.hidden.contains(MapLayer.streets)) m.squares?.show(camera.zoom, west, north, east, south);
     m.show(camera.zoom, west, north, east, south);
     if (had == null || _asking) return;
-    if (identical(m.region, _loadedLive) && identical(m.table, _loadedTable) && had.containsBounds(seen)) return;
+    if (identical(m.region, _loadedLive) &&
+        identical(m.table, _loadedTable) &&
+        m.beyond?.version == _loadedFar &&
+        had.containsBounds(seen)) {
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
   }
 
@@ -247,6 +275,8 @@ class _TransitMapState extends State<TransitMap> {
     return (v) {
       if (own.contains(v.run)) return true;
       final mode = v.line.mode;
+      // Farther away only those from before would be there, in one place.
+      if (Beyond.isFar(v.run) && zoom < m.beyondFrom) return false;
       if (alone || hidden.contains(MapLayer.vehicles) || hidden.contains(MapLayer.unsure) && !v.live) return false;
       if (mode == Mode.bus) return zoom >= look.busesFrom && !hidden.contains(MapLayer.buses);
       return zoom >= look.railsFrom || mode == Mode.longDistance;
@@ -281,10 +311,18 @@ class _TransitMapState extends State<TransitMap> {
       }
     }
     for (final (run, a, b) in rides) {
-      final p = m.table.patternOf(run), color = lineColor(m.shapes, p.line.name, p.line.mode, p.line.operator);
+      final p = m.table.patternOf(run), color = colorOf(m.shapes, p.line);
       if (camera.zoom < 11.5) continue;
       for (var i = a + 1; i < b; i++) {
         add(call(p, i), color: color);
+      }
+    }
+    if (show.far case final f?) {
+      for (final (i, c) in f.calls.indexed) {
+        final end = i == 0 || i == f.calls.length - 1;
+        if (end || camera.zoom >= 11.5) {
+          add(PlaceRef(c.place, c.lat, c.lon), strong: end, color: end ? Hue.text : colorOf(m.shapes, f.line));
+        }
       }
     }
     if (show.alone) return out;
@@ -301,11 +339,11 @@ class _TransitMapState extends State<TransitMap> {
     }
     final box = camera.visibleBounds, busy = _busy(camera.zoom);
     final places = [
-      for (final p in m.index.places)
-        if (p.calls >= busy && p.lat < box.north && p.lat > box.south && p.lon < box.east && p.lon > box.west) p,
-    ]..sort((a, b) => b.calls - a.calls);
-    for (final p in places.take(120)) {
-      add(PlaceRef.of(p));
+      for (final p in m.stopsIn(box.south, box.west, box.north, box.east))
+        if (p.$2 >= busy) p,
+    ]..sort((a, b) => b.$2 - a.$2);
+    for (final (p, _) in places.take(120)) {
+      add(p);
     }
     return out;
   }
@@ -340,11 +378,10 @@ class _TransitMapState extends State<TransitMap> {
     double rank((PlaceRef, Offset) x) =>
         x.$1 == near ? -1 : (x.$2 - free.center).distance + (had.contains(x.$1) ? 0 : 1e5);
     return [
-      for (final p in m.index.places)
-        if (seen.contains(LatLng(p.lat, p.lon)))
-          if (PlaceRef.of(p) case final place
-              when (p.calls >= busy || place == near || m.isStarred(place)) && place != widget.show.station)
-            if (camera.latLngToScreenOffset(LatLng(p.lat, p.lon)) case final at when free.contains(at)) (place, at),
+      for (final (place, calls) in m.stopsIn(seen.south, seen.west, seen.north, seen.east))
+        if ((calls >= busy || place == near || m.isStarred(place)) && place != widget.show.station)
+          if (camera.latLngToScreenOffset(LatLng(place.lat, place.lon)) case final at when free.contains(at))
+            (place, at),
     ]..sort((a, b) => rank(a).compareTo(rank(b)));
   }
 
@@ -387,15 +424,19 @@ class _TransitMapState extends State<TransitMap> {
 
   /// The stop nearest to the traveller, unless hardly anything runs there.
   PlaceRef? _besideMe(AppModel m) {
-    if (identical(m.here, _nearOf)) return _near;
-    _nearOf = m.here;
-    return _near = m.nearest([
-      for (final p in m.index.places)
-        if (p.calls >= 100) PlaceRef.of(p),
-    ]);
+    final here = m.here, of = (here, m.beyond?.version);
+    if (of == _nearOf) return _near;
+    _nearOf = of;
+    return _near = here == null
+        ? null
+        : m.nearest([
+            for (final (p, calls) in m.stopsIn(here.lat - .03, here.lon - .05, here.lat + .03, here.lon + .05))
+              if (calls >= 100) p,
+          ]);
   }
 
-  PlaceRef? _near, _nearOf;
+  PlaceRef? _near;
+  (PlaceRef?, int?)? _nearOf;
 
   Future<void> _loadBoards() async {
     if (!mounted) return;
@@ -485,6 +526,7 @@ class _TransitMapState extends State<TransitMap> {
           ],
         ],
         names: [for (final s in stops) ?s.name],
+        isBeyond: (m.beyond?.cells.isEmpty ?? true) ? null : m.isBeyondAt,
       ),
       exactNow(),
     );
@@ -504,13 +546,7 @@ class _TransitMapState extends State<TransitMap> {
         Positioned(
           right: 6,
           bottom: size.height * widget.covered + 4,
-          child: IgnorePointer(
-            child: Text(
-              m.streets == null ? '© OpenStreetMap' : '© OpenStreetMap, Overture Maps',
-              textScaler: TextScaler.noScaling,
-              style: TextStyle(fontSize: 10.5, color: Hue.soft, background: Paint()..color = const Color(0xB3FFFFFF)),
-            ),
-          ),
+          child: IgnorePointer(child: _Sources(m)),
         ),
       ],
     );
@@ -524,7 +560,7 @@ class _TransitMapState extends State<TransitMap> {
         final p = m.table.patternOf(r);
         return Polyline(
           points: [for (final q in m.shapes.along(m.table, p, 0, p.length - 1)) toMap(q)],
-          color: Color.lerp(lineColor(m.shapes, p.line.name, p.line.mode, p.line.operator), Colors.white, .6)!,
+          color: Color.lerp(colorOf(m.shapes, p.line), Colors.white, .6)!,
           strokeWidth: 4,
         );
       }(),
@@ -539,7 +575,7 @@ class _TransitMapState extends State<TransitMap> {
     for (final (line, way) in ways)
       Polyline(
         points: [for (final p in way) toMap(p)],
-        color: Color.alphaBlend(Colors.white30, lineColor(m.shapes, line.name, line.mode, line.operator)),
+        color: Color.alphaBlend(Colors.white30, colorOf(m.shapes, line)),
         strokeWidth: 5,
         borderStrokeWidth: 1,
         borderColor: Colors.white,
@@ -566,6 +602,45 @@ class _TransitMapState extends State<TransitMap> {
       ),
     ),
   );
+}
+
+/// Who made the map. Pieces of others may arrive while it is on the screen.
+class _Sources extends StatefulWidget {
+  const _Sources(this.model);
+
+  final AppModel model;
+
+  @override
+  State<_Sources> createState() => _SourcesState();
+}
+
+class _SourcesState extends State<_Sources> {
+  void _look((double, double, double, double) _) => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    widget.model.streets?.listeners.add(_look);
+  }
+
+  @override
+  void dispose() {
+    widget.model.streets?.listeners.remove(_look);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.model;
+    return Text(
+      [
+        '© OpenStreetMap',
+        if (m.squares?.isOpenSeen ?? false) OpenTiles.attribution else if (m.streets != null) 'Overture Maps',
+      ].join(', '),
+      textScaler: TextScaler.noScaling,
+      style: TextStyle(fontSize: 10.5, color: Hue.soft, background: Paint()..color = const Color(0xB3FFFFFF)),
+    );
+  }
 }
 
 /// The ground under everything else: streets, or only the network of rails when the traveller

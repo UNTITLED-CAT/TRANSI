@@ -14,15 +14,15 @@ import 'timetable.dart';
 /// left out: beside a large station they would take nearly all the places in the answer.
 String departuresPath(double lat, double lon, int from, {int count = 20, int radius = 250, bool trainsOnly = false}) =>
     '/api/v6/stoptimes?center=${lat.toStringAsFixed(5)},${lon.toStringAsFixed(5)}'
-    '&radius=$radius&n=$count&time=${_iso(from)}${trainsOnly ? '&mode=RAIL' : ''}';
+    '&radius=$radius&n=$count&time=${isoTime(from)}${trainsOnly ? '&mode=RAIL' : ''}';
 
 /// One whole trip. About 7 KB.
 String tripPath(String id) => '/api/v6/trip?tripId=${Uri.encodeQueryComponent(id)}';
 
-String _iso(int time) =>
+String isoTime(int time) =>
     '${DateTime.fromMillisecondsSinceEpoch(time * 1000, isUtc: true).toIso8601String().substring(0, 19)}Z';
 
-int? _time(Object? s) {
+int? timeOf(Object? s) {
   final t = s is String ? DateTime.tryParse(s) : null;
   return t == null ? null : t.millisecondsSinceEpoch ~/ 1000;
 }
@@ -41,10 +41,10 @@ class OnlineCall {
   }) : place = place['name'] as String? ?? '',
        lat = (place['lat'] as num).toDouble(),
        lon = (place['lon'] as num).toDouble(),
-       plannedArrival = _time(place['scheduledArrival']),
-       arrival = _time(place['arrival']),
-       plannedDeparture = _time(place['scheduledDeparture']),
-       departure = _time(place['departure']),
+       plannedArrival = timeOf(place['scheduledArrival']),
+       arrival = timeOf(place['arrival']),
+       plannedDeparture = timeOf(place['scheduledDeparture']),
+       departure = timeOf(place['departure']),
        plannedTrack = place['scheduledTrack'] as String?,
        track = place['track'] as String?,
        cancelled = off || place['cancelled'] == true;
@@ -137,6 +137,12 @@ String? trainNumber(String name) {
   return m?[1] ?? m?[2];
 }
 
+/// All stops of one leg in the answer to [tripPath].
+List<OnlineCall> readCalls(Map<String, dynamic> leg) => [
+  for (final p in [leg['from'], ...(leg['intermediateStops'] as List<dynamic>? ?? const []), leg['to']])
+    OnlineCall._(p as Map<String, dynamic>, live: leg['realTime'] == true, off: leg['cancelled'] == true),
+];
+
 /// Lays a trip of the online source over [ride]. Null when it is another trip: it has to
 /// call where the traveller gets on and off, at the planned times.
 OnlineTrip? readTrip(Map<String, dynamic> answer, Timetable table, Ride ride, {String id = ''}) {
@@ -144,10 +150,7 @@ OnlineTrip? readTrip(Map<String, dynamic> answer, Timetable table, Ride ride, {S
   if (legs.isEmpty) return null;
   final leg = legs.first as Map<String, dynamic>;
   final off = leg['cancelled'] == true, live = leg['realTime'] == true;
-  final calls = [
-    for (final p in [leg['from'], ...(leg['intermediateStops'] as List<dynamic>? ?? const []), leg['to']])
-      OnlineCall._(p as Map<String, dynamic>, live: live, off: off),
-  ];
+  final calls = readCalls(leg);
   final n = ride.calls.length, found = <int, OnlineCall>{};
   var next = 0;
   for (var i = 0; i < n; i++) {
@@ -271,7 +274,7 @@ String planPath(
     for (final e in _kinds.entries)
       if (!options.avoid.contains(e.key)) ...e.value,
   ];
-  return '/api/v6/plan?fromPlace=${at(fromLat, fromLon)}&toPlace=${at(toLat, toLon)}&time=${_iso(time)}'
+  return '/api/v6/plan?fromPlace=${at(fromLat, fromLon)}&toPlace=${at(toLat, toLon)}&time=${isoTime(time)}'
       '&arriveBy=$arrive&numItineraries=$count&maxTransfers=${options.maxTransfers}'
       '${options.avoid.isEmpty ? '' : '&transitModes=${kinds.join(',')}'}'
       '${options.extraTransferTime > 0 ? '&additionalTransferTime=${options.extraTransferTime ~/ 60}' : ''}'
@@ -360,7 +363,7 @@ List<OnlineJourney> readPlan(Map<String, dynamic> answer, String from, String to
       legs.add(ride.ride);
     }
     if (legs.isEmpty) continue;
-    out.add(OnlineJourney(Journey(legs, _time(i['startTime'])!, _time(i['endTime'])!, spare: spare), rides));
+    out.add(OnlineJourney(Journey(legs, timeOf(i['startTime'])!, timeOf(i['endTime'])!, spare: spare), rides));
   }
   return out;
 }

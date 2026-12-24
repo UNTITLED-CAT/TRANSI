@@ -310,6 +310,10 @@ class _FarRow extends StatelessWidget {
     off: call.cancelled,
     call: call,
     color: farColor(call.colour, modeOf(call.kind)),
+    onTap: call.tripId.isEmpty
+        ? null
+        : () => Shell.of(context)
+              .push(FarRunView(call.tripId, OnlineLine(call.name.split(' (').first, modeOf(call.kind), call.colour))),
   );
 }
 

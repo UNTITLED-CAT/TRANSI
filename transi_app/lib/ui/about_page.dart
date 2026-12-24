@@ -33,7 +33,8 @@ class AboutPage extends StatelessWidget {
             'Расписание: DELFI e.V. через gtfs.de, CC BY 4.0.\n'
             'Опоздания: gtfs.de и Transitous.\n'
             'Платформы и номера поездов: Transitous.\n'
-            'Карта и линии пути: © OpenStreetMap contributors, Overture Maps Foundation, ODbL.',
+            'Карта и линии пути: © OpenStreetMap contributors, Overture Maps Foundation, ODbL.\n'
+            'Улицы там, где нет своей карты: OpenFreeMap © OpenMapTiles.',
           ),
           const SizedBox(height: 10),
           Text('Место транспорта на карте рассчитано по расписанию и опозданию, это не GPS.', style: small),

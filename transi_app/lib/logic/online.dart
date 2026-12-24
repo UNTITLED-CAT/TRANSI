@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -9,7 +10,7 @@ import 'package:transit_core/transit_core.dart';
 /// Fetches from the internet. Null always means "not now": the app then goes on with what
 /// it has. Tests put their own answers in place of [get].
 class Online {
-  Online({Future<Map<String, dynamic>?> Function(String path)? get}) {
+  Online({Future<Map<String, dynamic>?> Function(String path)? get}) : _isReal = get == null {
     final fetch = get ?? _get;
     this.get = (path) async => allowed ? await fetch(path) : null;
   }
@@ -22,6 +23,27 @@ class Online {
       now.contains(ConnectivityResult.wifi) || now.contains(ConnectivityResult.ethernet);
 
   late final Future<Map<String, dynamic>?> Function(String path) get;
+  final bool _isReal;
+
+  /// Fetches a long list and lets [parse] make something of it, beside the screen: the vehicles of
+  /// a large city are half a megabyte of text.
+  Future<T?> read<T>(String path, T Function(List<dynamic> list) parse) async {
+    if (!allowed) return null;
+    if (!_isReal) {
+      final answer = await get(path);
+      return answer == null ? null : parse(answer['list'] as List<dynamic>);
+    }
+    final body = await _fetch(path);
+    return body == null ? null : _parse(body, parse);
+  }
+
+  static Future<T?> _parse<T>(Uint8List body, T Function(List<dynamic> list) parse) async {
+    try {
+      return await Isolate.run(() => parse(jsonDecode(utf8.decode(body)) as List<dynamic>));
+    } on Object {
+      return null;
+    }
+  }
 
   static const _host = 'https://api.transitous.org';
   static const agent = 'transit-core-app/0.1';
@@ -32,7 +54,7 @@ class Online {
   /// Bytes received so far, to show how much data the app uses.
   static int received = 0;
 
-  Future<Map<String, dynamic>?> _get(String path) async {
+  Future<Uint8List?> _fetch(String path) async {
     try {
       final request = await _client.getUrl(Uri.parse('$_host$path'));
       final response = await request.close().timeout(const Duration(seconds: 15));
@@ -40,7 +62,16 @@ class Online {
         await response.drain<void>();
         return null;
       }
-      final body = await _read(response);
+      return await _read(response);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> _get(String path) async {
+    final body = await _fetch(path);
+    if (body == null) return null;
+    try {
       // Lists of places come without a name.
       return switch (jsonDecode(utf8.decode(body))) {
         final List<dynamic> list => {'list': list},
