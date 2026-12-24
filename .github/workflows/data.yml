@@ -16,12 +16,16 @@ on:
       - transit_core/server/build_shapes.py
       - transit_core/server/build_times.py
       - transit_core/server/squares.json
+      - .github/workflows/data.yml
       - transit_core/server/match_tracks.py
 
 permissions:
   contents: read
 
-concurrency: data
+# A newer state of the scripts makes the older run pointless.
+concurrency:
+  group: data
+  cancel-in-progress: true
 
 jobs:
   timetable:
@@ -32,11 +36,13 @@ jobs:
       month: ${{ steps.list.outputs.month }}
     steps:
       - uses: actions/checkout@v7
-      - run: pip install shapely
+      - run: pip install -r transit_core/server/requirements.txt
       - id: list
         run: |
+          set -o errexit
+          squares=$(python3 transit_core/server/build_squares.py --list)
           echo "regions=$(jq -c keys transit_core/server/regions.json)" >> "$GITHUB_OUTPUT"
-          echo "squares=$(python3 transit_core/server/build_squares.py --list)" >> "$GITHUB_OUTPUT"
+          echo "squares=$squares" >> "$GITHUB_OUTPUT"
           echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
       # Once for all regions, so that the source has to send it only once.
       - run: curl -fsSL --retry 5 -A transit-core-app/0.1 -o timetable.zip https://download.gtfs.de/germany/free/latest.zip
