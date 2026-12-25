@@ -529,7 +529,7 @@ class LegendButton extends StatelessWidget {
           builder: (_) => StripLegend(isLive: isLive),
         ),
         icon: Icon(isLive ? sign.icon : Icons.public, size: 17),
-        label: Text('${isLive ? sign.word : 'Через интернет'} | Легенда'),
+        label: Text('${isLive ? sign.word : 'ONLINE'} | LEGEND'),
       ),
     );
   }
@@ -595,7 +595,13 @@ class StripLegend extends StatelessWidget {
             if (isLive) ...[
               row(24, Icon(sign.icon, color: Hue.accent), sign.word, sign.about),
               TextButton(onPressed: () => LiveSheet.open(context), child: const Text('Настроить живые данные')),
-            ],
+            ] else
+              row(
+                24,
+                const Icon(Icons.public, color: Hue.accent),
+                'ONLINE',
+                'Варианты найдены ещё и через интернет: это дальше загруженных мест',
+              ),
             const SizedBox(height: 10),
             FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Понятно')),
           ],

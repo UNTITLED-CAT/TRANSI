@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:transi/logic/data.dart';
 import 'package:transi/logic/engine.dart';
 import 'package:transi/logic/settings.dart';
+import 'package:transi/ui/over_map.dart';
 import 'package:transi/ui/panels/station_panel.dart';
 import 'package:transi/ui/transit_map.dart';
 import 'package:transit_core/transit_core.dart';
@@ -162,7 +163,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
     await s.settle();
     expect(net.asked, isEmpty);
-    await s.tap('Экономия трафика');
+    await s.tap(find.byType(AgePill));
     await s.shot('v8-live');
     expect(find.text('Обновить весь город сейчас, до 4,3 МБ'), findsOneWidget);
     await tester.tapAt(const Offset(200, 60));
@@ -175,6 +176,40 @@ void main() {
     await tester.pump(const Duration(seconds: 130));
     await s.settle();
     expect(net.asked, hasLength(1));
+    await s.close();
+  });
+
+  testWidgets('the age of the delays goes on with the clock', (tester) async {
+    final s = await Phone.open(
+      tester,
+      evening,
+      size: phone,
+      delays: {0: RunLive(Int32List(9), Int32List(9), Uint8List(9))},
+    );
+    Finder pill(RegExp text) => find.descendant(of: find.byType(AgePill), matching: find.textContaining(text));
+    expect(pill(RegExp(r'^\d+с$')), findsOneWidget);
+    await s.shot('v9-pill');
+    // One more digit: the pill grows step by step, and between them it keeps its width.
+    double width() => tester.getSize(find.descendant(of: find.byType(AgePill), matching: find.byType(Material))).width;
+    final short = width(), seen = <double>{};
+    for (var i = 0; i < 100 && pill(RegExp(r'^1\dс$')).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      seen.add(width());
+    }
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      seen.add(width());
+    }
+    final long = width();
+    expect(long, greaterThan(short));
+    expect(seen.where((w) => w > short && w < long), isNotEmpty);
+    await tester.pump(const Duration(seconds: 14));
+    await s.settle();
+    expect(pill(RegExp(r'^2\dс$')), findsOneWidget);
+    expect(width(), closeTo(long, .1));
+    await tester.pump(const Duration(seconds: 60));
+    await s.settle();
+    expect(pill(RegExp(r'^1м$')), findsOneWidget);
     await s.close();
   });
 }
