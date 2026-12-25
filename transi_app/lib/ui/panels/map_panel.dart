@@ -172,14 +172,11 @@ class _StationsState extends State<_Stations> {
   Widget _card(AppModel m, ShellState shell, PlaceRef p, List<BoardRow> rows, double scale) {
     final walk = m.walkTo(p);
     Widget column(int from) => SizedBox(
-      width: (MapBoard.wide - 11) * scale,
+      width: MapBoard.wide * scale,
       child: Column(
         children: [
           for (var i = from; i < from + 2; i++)
-            SizedBox(
-              height: MapBoard.line * scale,
-              child: i < rows.length ? BoardLine(p, rows[i], scale) : null,
-            ),
+            SizedBox(height: MapBoard.line * scale, child: i < rows.length ? BoardLine(p, rows[i], scale) : null),
         ],
       ),
     );
@@ -217,7 +214,13 @@ class _StationsState extends State<_Stations> {
                   label: rows.map(BoardLine.spoken).join(', '),
                   excludeSemantics: true,
                   child: MediaQuery.withNoTextScaling(
-                    child: Row(children: [column(0), SizedBox(width: 14 * scale), column(2)]),
+                    child: Row(
+                      children: [
+                        column(0),
+                        SizedBox(width: 5 * scale),
+                        column(2),
+                      ],
+                    ),
                   ),
                 ),
               ],

@@ -217,6 +217,7 @@ class _LaterRow extends StatelessWidget {
     final m = ModelScope.of(context), j = journey.journey, small = Theme.of(context).textTheme.bodySmall!;
     return ListTile(
       contentPadding: EdgeInsets.zero,
+      onTap: () => Shell.of(context).push(JourneyView(j, journey.from, journey.to, book: m.bookOf(journey))),
       title: Text(m.titleOf(journey.to), style: const TextStyle(fontWeight: FontWeight.w500)),
       subtitle: Text(
         'от ${m.titleOf(journey.from)}, один раз\n${dayText(j.departure, now())} ${clock(j.departure)}, '
@@ -331,17 +332,13 @@ class FollowedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = ModelScope.of(context), f = m.follower!, s = m.status!, step = nextStep(f, s, now());
     final ride = s.broken ? null : s.rides.elementAtOrNull(s.current)?.ride;
-    final small = Theme.of(context).textTheme.bodySmall!;
-    final (back, edge, ink) = switch (s.risk) {
-      Risk.broken => (Hue.badBack, Hue.badText, Hue.badText),
-      Risk.tight => (Hue.warnBack, Hue.warnText, Hue.warnText),
-      _ => (const Color(0xFFF0F8F9), const Color(0xFFB9D9DF), Hue.accent),
-    };
+    // Black whatever happens: what is wrong is said in words.
+    final small = Theme.of(context).textTheme.bodySmall!.copyWith(color: const Color(0xFFD5E0E2));
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Panel(
-        color: back,
-        border: edge,
+        color: Hue.text,
+        border: null,
         onTap: Shell.of(context).toFollowed,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,7 +350,10 @@ class FollowedCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(m.titleOf(f.followed.to), style: Theme.of(context).textTheme.titleLarge),
+                      Text(
+                        m.titleOf(f.followed.to),
+                        style: Theme.of(context).textTheme.titleLarge!.copyWith(color: Colors.white),
+                      ),
                       Text(
                         s.broken || s.finished ? step.lead : 'слежу, на месте в ${clock(s.arrival)}',
                         style: small.copyWith(fontSize: 14),
@@ -363,11 +363,16 @@ class FollowedCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 if (step.left.isEmpty)
-                  Icon(Icons.chevron_right, color: ink)
+                  const Icon(Icons.chevron_right, color: Colors.white)
                 else
                   Text(
                     step.left,
-                    style: TextStyle(fontSize: 23, height: 1.15, fontWeight: FontWeight.w700, color: ink),
+                    style: const TextStyle(
+                      fontSize: 23,
+                      height: 1.15,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
                   ),
               ],
             ),
@@ -384,7 +389,7 @@ class FollowedCard extends StatelessWidget {
                     step.deed,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w500),
+                    style: const TextStyle(fontWeight: FontWeight.w500, color: Colors.white),
                   ),
                 ),
               ],

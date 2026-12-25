@@ -187,7 +187,7 @@ class JourneyBar extends StatelessWidget {
         : nextStep(m.follower!, s, now());
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-      child: StepBox(step, risk: s?.risk ?? Risk.broken, onTap: onTap, small: true),
+      child: StepBox(step, onTap: onTap, small: true),
     );
   }
 }

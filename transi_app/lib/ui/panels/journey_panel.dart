@@ -94,6 +94,8 @@ class _JourneyPanelState extends State<JourneyPanel> {
           ? null
           : own != null && _key(own) == _key(looked)
           ? FilledButton(onPressed: shell.toFollowed, child: const Text('Вы следите за ней. Открыть'))
+          : m.fitsLater(s.journey) && m.store.later.any((x) => _key(x.journey) == _key(looked))
+          ? const FilledButton(onPressed: null, child: Text('Уже запланирована'))
           : FilledButton.icon(
               onPressed: _starting || gone
                   ? null
@@ -124,7 +126,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!s.broken && (following || s.journey.departure - t < 3600 && !gone)) ...[
-          StepBox(nextStep(f, s, t), risk: s.risk),
+          StepBox(nextStep(f, s, t)),
           const SizedBox(height: 12),
         ],
         if (s.broken) ...[_broken(s), const SizedBox(height: 14)],

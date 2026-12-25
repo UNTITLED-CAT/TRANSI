@@ -239,22 +239,16 @@ class Segments<T> extends StatelessWidget {
 
 /// What to do next, readable at a glance: the deed in large letters and the time left.
 class StepBox extends StatelessWidget {
-  const StepBox(this.step, {required this.risk, this.onTap, this.small = false, super.key});
+  const StepBox(this.step, {this.onTap, this.small = false, super.key});
 
   final ({String lead, String deed, String left}) step;
-  final Risk risk;
   final VoidCallback? onTap;
   final bool small;
 
   @override
   Widget build(BuildContext context) {
-    final back = switch (risk) {
-      Risk.broken => const Color(0xFF7D1B14),
-      Risk.tight => const Color(0xFF6F3B00),
-      _ => Hue.text,
-    };
     return Material(
-      color: back,
+      color: Hue.text,
       elevation: small ? 6 : 0,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
