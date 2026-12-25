@@ -322,40 +322,28 @@ class BoardLine extends StatelessWidget {
           Expanded(
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 2 * scale),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  d.line.name,
-                  maxLines: 1,
-                  style: TextStyle(fontSize: 12.5 * scale, fontWeight: FontWeight.w700, color: inkOn(back)),
-                ),
+              child: _middle(
+                d.line.name,
+                TextStyle(fontSize: 12.5 * scale, fontWeight: FontWeight.w700, color: inkOn(back)),
               ),
             ),
           ),
           Container(
             width: 44 * scale,
-            padding: EdgeInsets.symmetric(horizontal: 5 * scale),
+            padding: EdgeInsets.symmetric(horizontal: 2 * scale),
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5 * scale)),
             child: Row(
               children: [
-                Text(
-                  side == null ? '' : m.store.express.letters.of(side),
-                  style: TextStyle(fontSize: 12 * scale, height: 1.1, fontWeight: FontWeight.w500, color: Hue.text),
+                Expanded(
+                  child: _middle(
+                    side == null ? '' : m.store.express.letters.of(side),
+                    TextStyle(fontSize: 12.5 * scale, fontWeight: FontWeight.w500, color: Hue.text),
+                  ),
                 ),
                 Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      row.cancelled ? '×' : '${_minutes(row)}',
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 12.5 * scale,
-                        height: 1.1,
-                        fontWeight: FontWeight.w700,
-                        color: _ink(row),
-                      ),
-                    ),
+                  child: _middle(
+                    row.cancelled ? '×' : '${_minutes(row)}',
+                    TextStyle(fontSize: 12.5 * scale, fontWeight: FontWeight.w700, color: _ink(row)),
                   ),
                 ),
               ],
@@ -365,6 +353,18 @@ class BoardLine extends StatelessWidget {
       ),
     );
   }
+
+  /// A word in the middle of its field, smaller when it is long.
+  static Widget _middle(String text, TextStyle style) => Center(
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        text,
+        maxLines: 1,
+        style: style.copyWith(height: 1, leadingDistribution: TextLeadingDistribution.even),
+      ),
+    ),
+  );
 }
 
 class _Appearing extends StatelessWidget {

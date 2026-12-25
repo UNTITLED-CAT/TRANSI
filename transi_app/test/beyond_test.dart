@@ -47,6 +47,7 @@ void main() {
     // The keyboard takes the best one, and the phone knows that itself.
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await s.settle();
+    await s.tap('От моего места');
     await s.shot('51-far-ways');
     // RE2 and RB26 with a change came from the internet, RE7 stands in the timetable too.
     expect(find.textContaining('ещё и через интернет'), findsOneWidget);
@@ -113,7 +114,7 @@ void main() {
     final s = await Phone.open(tester, localTime(2026, 12, 28, 18), prepare: (s) => s.recent = const [hbf, kiel]);
     await s.section('Маршрут');
     await s.tap(find.text('Kiel, Rathaus'));
-    await s.tap('Моё место');
+    await s.tap('Откуда?');
     await s.tap('Karlsruhe Hbf');
     expect(find.textContaining('а он не ответил'), findsOneWidget);
     s.model.setLive(const LiveSettings(onMobile: LiveMode.timetable));

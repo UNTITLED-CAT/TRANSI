@@ -359,3 +359,45 @@ class RoundButton extends StatelessWidget {
 
 Future<T?> open<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+
+/// Comes and goes softly, as long as a section takes to change. What is not seen is not there at all.
+class Fade extends StatefulWidget {
+  const Fade({required this.shown, required this.child, super.key});
+
+  final bool shown;
+  final Widget child;
+
+  @override
+  State<Fade> createState() => _FadeState();
+}
+
+class _FadeState extends State<Fade> with SingleTickerProviderStateMixin {
+  late final _seen = AnimationController(
+    vsync: this,
+    value: widget.shown ? 1 : 0,
+    duration: const Duration(milliseconds: 280),
+  );
+  late final Animation<double> _soft = CurvedAnimation(parent: _seen, curve: Curves.easeInOut);
+
+  @override
+  void didUpdateWidget(Fade old) {
+    super.didUpdateWidget(old);
+    if (old.shown != widget.shown) widget.shown ? _seen.forward() : _seen.reverse();
+  }
+
+  @override
+  void dispose() {
+    _seen.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _seen,
+    builder: (_, child) => _seen.isDismissed ? const SizedBox.shrink() : child!,
+    child: IgnorePointer(
+      ignoring: !widget.shown,
+      child: FadeTransition(opacity: _soft, child: widget.child),
+    ),
+  );
+}

@@ -26,10 +26,13 @@ enum Keep { trip, plan }
 /// The ways from one place to another, on one scale of time. Without a goal it offers the
 /// usual ones.
 class WaysPanel extends StatefulWidget {
-  const WaysPanel(this.from, this.to, {this.time, this.arrive = false, this.keep, super.key});
+  const WaysPanel(this.from, this.to, {this.time, this.arrive = false, this.keep, this.isOpen = false, super.key});
 
-  /// Null stands for the present place, and for a goal that is not chosen yet.
+  /// Null stands for the present place, unless [isOpen], and for a goal that is not chosen yet.
   final PlaceRef? from, to;
+
+  /// The start is not chosen yet.
+  final bool isOpen;
 
   /// The start of the search. Null is now.
   final int? time;
@@ -46,6 +49,10 @@ class WaysPanel extends StatefulWidget {
 
 class _WaysPanelState extends State<WaysPanel> {
   late PlaceRef? _from = widget.from, _to = widget.to;
+
+  /// Without [_from] the start is the present place. Only the traveller says so.
+  late bool _mine = !widget.isOpen;
+  bool get _isOpen => _from == null && !_mine;
 
   /// What the calendar chose. Null is now.
   late int? _time = widget.time;
@@ -129,7 +136,7 @@ class _WaysPanelState extends State<WaysPanel> {
 
   Future<void> _search() async {
     final mine = _asked = Object(), m = ModelScope.read(context), to = _to;
-    if (to == null) return;
+    if (to == null || _isOpen) return;
     bool stale() => !mounted || !identical(mine, _asked);
     // Only now it matters where the traveller is.
     final from = _from ?? m.here ?? await m.locateMe();
@@ -201,8 +208,13 @@ class _WaysPanelState extends State<WaysPanel> {
     final p = await open<PlaceRef>(context, PickerPage(hint: goal ? 'Куда: остановка' : 'Откуда: остановка'));
     if (p == null || !mounted) return;
     if (goal) return _goTo(_from, p);
-    _change(() => _from = p == ModelScope.read(context).here ? null : p);
+    p == ModelScope.read(context).here ? _fromMe() : _change(() => _from = p);
   }
+
+  void _fromMe() => _change(() {
+    _from = null;
+    _mine = true;
+  });
 
   Future<void> _pickTime() async {
     final chosen = await showModalBottomSheet<(int?, bool)>(
@@ -221,7 +233,7 @@ class _WaysPanelState extends State<WaysPanel> {
   /// The start of the section stays as it is; the ways come on top of it.
   void _goTo(PlaceRef? from, PlaceRef to) {
     final shell = Shell.of(context);
-    if (shell.isRoot(context)) return shell.push(WaysView(from, to, time: _time, arrive: _arrive));
+    if (shell.isRoot(context)) return shell.push(WaysView(from, to, time: _time, arrive: _arrive, isOpen: _isOpen));
     _change(() {
       _from = from;
       _to = to;
@@ -235,12 +247,20 @@ class _WaysPanelState extends State<WaysPanel> {
     if (to == null || !mounted) return;
     final stop = await open<PlaceRef>(context, const PickerPage(hint: 'Остановка по пути', here: false));
     if (stop == null || !mounted) return;
-    final from = _from ?? ModelScope.read(context).here ?? await shell.here();
+    final from = _isOpen
+        ? await open<PlaceRef>(context, const PickerPage(hint: 'Откуда: остановка'))
+        : _from ?? ModelScope.read(context).here ?? await shell.here();
     if (from == null || !mounted) return;
     shell.push(ChainView(Draft([from, stop, to], time: _time, arrive: _arrive)));
   }
 
   Future<void> _swap() async {
+    if (_isOpen) {
+      return _change(() {
+        _from = _to;
+        _to = null;
+      });
+    }
     // The present place becomes the goal: then it has to be known.
     final here = _from ?? ModelScope.read(context).here ?? await Shell.of(context).here();
     if (here == null || !mounted) return;
@@ -301,7 +321,7 @@ class _WaysPanelState extends State<WaysPanel> {
               const SizedBox(height: 4),
             ],
             _FromTo(
-              from: from == null ? 'Моё место' : m.titleOf(from),
+              from: _isOpen ? null : (from == null ? 'Моё место' : m.titleOf(from)),
               to: to == null ? null : m.titleOf(to),
               onFrom: () => _pick(goal: false),
               onTo: () => _pick(goal: true),
@@ -343,7 +363,10 @@ class _WaysPanelState extends State<WaysPanel> {
   /// Adds what is chosen above and leads back to the list.
   Widget _keepButton(AppModel m, Keep keep, SavedTrip? trip, {required bool saved}) {
     if (keep == Keep.plan) {
-      return FilledButton(onPressed: _isSame(m) ? null : _keepPlan, child: const Text('Выбрать дни и время'));
+      return FilledButton(
+        onPressed: _isOpen || _isSame(m) ? null : _keepPlan,
+        child: const Text('Выбрать дни и время'),
+      );
     }
     return FilledButton(
       onPressed: trip == null || saved
@@ -369,7 +392,7 @@ class _WaysPanelState extends State<WaysPanel> {
 
   /// Start and goal are one place.
   bool _isSame(AppModel m) {
-    final from = _from ?? m.here, to = _to;
+    final from = _isOpen ? null : _from ?? m.here, to = _to;
     return from != null && to != null && m.named(from) == m.named(to);
   }
 
@@ -377,7 +400,7 @@ class _WaysPanelState extends State<WaysPanel> {
   /// ways begin or end takes its place. Null as long as no way is known.
   SavedTrip? _toKeep(AppModel m) {
     final from = _from, to = _to;
-    if (to == null || _isSame(m)) return null;
+    if (to == null || _isOpen || _isSame(m)) return null;
     final open = from == null || from == m.here, home = to == m.here;
     if (!open && !home) return SavedTrip(from, to);
     PlaceRef stop(Call c) => PlaceRef(c.name, c.lat, c.lon);
@@ -445,6 +468,15 @@ class _WaysPanelState extends State<WaysPanel> {
 
   List<Widget> _found(AppModel m, ShellState shell) {
     final ways = _ways;
+    if (_isOpen) {
+      return [
+        FilledButton.icon(
+          onPressed: _fromMe,
+          icon: const Icon(Icons.my_location, size: 20),
+          label: const Text('От моего места'),
+        ),
+      ];
+    }
     return [
       if (_lost)
         Panel(
@@ -554,8 +586,7 @@ Future<void> openChain(BuildContext context, SavedChain c) async {
 class _FromTo extends StatelessWidget {
   const _FromTo({required this.from, required this.to, required this.onFrom, required this.onTo, this.onSwap});
 
-  final String from;
-  final String? to;
+  final String? from, to;
   final VoidCallback onFrom, onTo;
   final VoidCallback? onSwap;
 
@@ -607,7 +638,7 @@ class _FromTo extends StatelessWidget {
         Expanded(
           child: Column(
             children: [
-              _field('Откуда', from, '', onFrom, Hue.accent),
+              _field('Откуда', from, 'Откуда?', onFrom, Hue.accent),
               const Divider(height: 1, indent: 41, color: Color(0xFFCBD7D9)),
               _field('Куда', to, 'Куда?', onTo, Hue.text),
             ],

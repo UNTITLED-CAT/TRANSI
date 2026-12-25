@@ -39,6 +39,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Mühlburger Tor');
     await p.settle();
     await p.tap(find.byType(ListTile));
+    await p.tap('От моего места');
     expect(find.text('Моё место'), findsOneWidget);
     await p.shot('b1-chosen');
     await p.tap('Выбрать дни и время');
