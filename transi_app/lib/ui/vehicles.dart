@@ -159,6 +159,17 @@ class VehicleScene extends ChangeNotifier {
   RouteWay _way(Timetable table, Shapes shapes, Pattern p) =>
       _ways[p] ??= RouteWay(table, p, shape: (i) => shapes.between(p.stops[i], p.stops[i + 1]));
 
+  /// Makes the ways of these runs, a few in each frame: hundreds at once would hold up the screen.
+  Future<void> prepare(Timetable table, Shapes shapes, Iterable<Run> runs) async {
+    final clock = Stopwatch()..start();
+    for (final run in runs) {
+      _project(_way(table, shapes, table.patternOf(run)));
+      if (clock.elapsedMicroseconds < 3000) continue;
+      await Future<void>.delayed(const Duration(milliseconds: 4));
+      clock.reset();
+    }
+  }
+
   /// Puts these runs on the map. Those that were there go on from where they are. The internet knew
   /// those of [far] at [farTime].
   void load(

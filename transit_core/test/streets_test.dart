@@ -151,7 +151,7 @@ void main() {
     expect(wide.has(267 * 4, 175 * 4, 268 * 4, 176 * 4), isFalse);
     expect((has(2139, 1406, 2140), near.has(17130, 11240, 17140, 11250)), (false, true));
     final told = <(double, double, double, double)>[];
-    own.listeners.add(told.add);
+    own.listeners.add((area, _) => told.add(area));
     [mid, a, b].forEach(own.add);
     expect(told, [mid.area, a.area, b.area]);
     expect(wide.has(267 * 4, 175 * 4, 268 * 4, 176 * 4), isTrue);
@@ -159,6 +159,12 @@ void main() {
     expect((has(2139, 1406, 2141), has(2138, 1406, 2141)), (true, false));
     expect(near.tiles.length, greaterThan(tiles + 50));
     expect(own.places.length, greaterThan(places));
+    // The important ones first, also after more have come.
+    final order = [for (final p in own.places) (p.kind.index, -p.people)];
+    for (var i = 1; i < order.length; i++) {
+      final (a, b) = (order[i - 1], order[i]);
+      expect(a.$1 < b.$1 || a.$1 == b.$1 && a.$2 <= b.$2, isTrue);
+    }
     expect(own.places.map((p) => p.name), containsAll(['Landau in der Pfalz', 'Karlsruhe']));
     // A tile knows the names of its own file.
     final names = [

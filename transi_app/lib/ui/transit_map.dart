@@ -121,6 +121,7 @@ class TransitMap extends StatefulWidget {
     this.covered = 0,
     this.boards = false,
     this.idle,
+    this.busy,
     required this.resting,
     this.onStop,
     this.onVehicle,
@@ -138,6 +139,9 @@ class TransitMap extends StatefulWidget {
 
   /// True while nobody can see the map: then nothing is computed for it.
   final bool Function()? idle;
+
+  /// True while something else moves over the map: new streets are drawn afterwards.
+  final bool Function()? busy;
 
   /// True while the traveller looks at the map itself. Where a station or a journey takes it is
   /// no place to come back to when the app starts again.
@@ -206,12 +210,21 @@ class _TransitMapState extends State<TransitMap> {
     super.dispose();
   }
 
+  /// Asked for many times a second, so it is looked up only once.
+  ModalRoute<Object?>? _route;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
   /// Whether anybody can see the map. While a journey is followed the app lives on in the
   /// background: no frames, no work.
   bool get _awake =>
       mounted &&
       SchedulerBinding.instance.framesEnabled &&
-      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      (_route?.isCurrent ?? true) &&
       !(widget.idle?.call() ?? false);
 
   /// Moves the vehicles, as often as it makes a difference at this zoom.
@@ -241,6 +254,7 @@ class _TransitMapState extends State<TransitMap> {
         _again = false;
         final m = ModelScope.read(context), b = _around(m.store.vehicles.keep), region = m.region, table = m.table;
         final runs = await m.vehicles(b.south, b.west, b.north, b.east), beyond = m.beyond;
+        await scene.prepare(table, m.shapes, runs);
         if (!mounted) return;
         final own = {...widget.show.runs.where((r) => !Beyond.isFar(r))},
             live = widget.show.live,
@@ -505,7 +519,7 @@ class _TransitMapState extends State<TransitMap> {
         onMapReady: () => WidgetsBinding.instance.addPostFrameCallback((_) => _refresh()),
       ),
       children: [
-        _Ground(on: !m.store.hidden.contains(MapLayer.streets), taken: _taken),
+        _Ground(on: !m.store.hidden.contains(MapLayer.streets), taken: _taken, busy: widget.busy),
         if (ways.isNotEmpty) PolylineLayer(polylines: _lines(m, show, ways)),
         Builder(builder: (context) => _overlay(context, m)),
         if (m.here case final here?) IgnorePointer(child: MarkerLayer(markers: [_me(here)])),
@@ -644,7 +658,7 @@ class _Sources extends StatefulWidget {
 }
 
 class _SourcesState extends State<_Sources> {
-  void _look((double, double, double, double) _) => setState(() {});
+  void _look((double, double, double, double) _, Set<int>? _) => setState(() {});
 
   @override
   void initState() {
@@ -675,16 +689,17 @@ class _SourcesState extends State<_Sources> {
 /// The ground under everything else: streets, or only the network of rails when the traveller
 /// wants no streets.
 class _Ground extends StatelessWidget {
-  const _Ground({required this.on, required this.taken});
+  const _Ground({required this.on, required this.taken, this.busy});
 
   final bool on;
   final ValueListenable<List<Rect>> taken;
+  final bool Function()? busy;
 
   @override
   Widget build(BuildContext context) {
     final m = ModelScope.read(context), streets = m.streets;
     return on && streets != null
-        ? StreetLayer(streets: streets, taken: taken)
+        ? StreetLayer(streets: streets, taken: taken, busy: busy)
         : PolylineLayer(polylines: _network(m), simplificationTolerance: .6);
   }
 

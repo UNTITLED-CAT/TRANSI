@@ -271,9 +271,8 @@ class MapSquares {
     }
     try {
       final (zoom: z, :x, :y, open: _) = p;
-      final raw = await _convert(body, z, x, y);
+      final piece = await _convert(body, z, x, y);
       if (_gone) return;
-      final piece = Streets.read(raw);
       streets.add(piece);
       _here[p] = piece;
       _forget();
@@ -283,18 +282,20 @@ class MapSquares {
     }
   }
 
-  static Future<Uint8List> _convert(Uint8List body, int z, int x, int y) => Isolate.run(
-    () => streetsOfTile(
-      body.length > 1 && body[0] == 0x1f && body[1] == 0x8b ? Uint8List.fromList(gzip.decode(body)) : body,
-      z,
-      x,
-      y,
+  static Future<Streets> _convert(Uint8List body, int z, int x, int y) => Isolate.run(
+    () => Streets.read(
+      streetsOfTile(
+        body.length > 1 && body[0] == 0x1f && body[1] == 0x8b ? Uint8List.fromList(gzip.decode(body)) : body,
+        z,
+        x,
+        y,
+      ),
     ),
   );
 
   Future<void> _load(_Piece p, SquareFile file, int part) async {
     final print = file.name.split('-').last.split('.').first, name = '${_nameOf(p)}.$print';
-    var body = _read(name);
+    var body = _kept(name);
     if (body == null && allowed) {
       body = p.zoom == _far
           ? await fetch(file.name)
@@ -310,9 +311,12 @@ class MapSquares {
     }
     try {
       final parts = p.zoom == _far ? file.parts : [body.length];
-      final pieces = [for (final raw in await _unpack(body, parts)) Streets.read(raw)];
+      final pieces = await _read(body, parts);
       if (_gone) return;
-      for (final s in pieces) {
+      for (final (i, s) in pieces.indexed) {
+        // The whole country at once would hold up the screen.
+        if (i > 0) await Future<void>.delayed(Duration.zero);
+        if (_gone) return;
         streets.add(s);
       }
       _here[p] = pieces.firstOrNull;
@@ -324,11 +328,13 @@ class MapSquares {
     }
   }
 
-  static Future<List<Uint8List>> _unpack(Uint8List body, List<int> parts) => Isolate.run(() {
+  /// Beside the screen, which would wait for it otherwise.
+  static Future<List<Streets>> _read(Uint8List body, List<int> parts) => Isolate.run(() {
     var at = 0;
     return [
       for (final n in parts)
-        if (Uint8List.sublistView(body, at, at += n) case final part when n > 0) Uint8List.fromList(gzip.decode(part)),
+        if (Uint8List.sublistView(body, at, at += n) case final part when n > 0)
+          Streets.read(Uint8List.fromList(gzip.decode(part))),
     ];
   });
 
@@ -342,7 +348,7 @@ class MapSquares {
 
   // On the phone --------------------------------------------------------------------------
 
-  Uint8List? _read(String name) {
+  Uint8List? _kept(String name) {
     final file = File('${dir.path}/$name');
     if (!file.existsSync()) return null;
     // The time of a file says when it was used last.

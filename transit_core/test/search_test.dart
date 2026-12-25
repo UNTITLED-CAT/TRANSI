@@ -284,4 +284,14 @@ void main() {
     }
     expect([changes, late], everyElement(greaterThan(3)));
   });
+
+  test('the places near a point are those that a look at each of them finds', () {
+    final ix = PlaceIndex(karlsruhe());
+    for (final (lat, lon, metres) in [(48.9933, 8.4011, 1000.0), (49.0099, 8.3943, 300.0), (48.785, 9.1829, 5000.0)]) {
+      final all = ix.places.where((p) => distance(p.lat, p.lon, lat, lon) < metres).toList();
+      expect(all, isNotEmpty);
+      expect(ix.near(lat, lon, metres), all);
+    }
+    expect(ix.near(0, 0, 1000), isEmpty);
+  });
 }

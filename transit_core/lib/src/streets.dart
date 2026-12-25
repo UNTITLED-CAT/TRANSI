@@ -56,7 +56,12 @@ class StreetPlace {
   final String name;
   final int people;
   final double x, y;
+
+  /// The same place in another piece of the map has the same.
+  _PlaceKey get _key => (kind, name, (x * 8192).round(), (y * 8192).round());
 }
+
+typedef _PlaceKey = (StreetPlaceKind, String, int, int);
 
 /// A stop that is closed for works. The timetable does not know it any more.
 class ClosedStop {
@@ -275,6 +280,7 @@ class Streets {
           s['note'] as String,
         ),
     ];
+    places.sort(_order);
     // Near its edges the map fades, so it is not complete there.
     final rim = (area[2] - area[0]) * fading;
     for (final level in levels) {
@@ -304,11 +310,29 @@ class Streets {
   final List<ClosedStop> _closed;
   final _pieces = <Streets>{};
 
-  /// Told of every part of the map that changed, as [area] is given.
-  final listeners = <void Function((double, double, double, double) area)>[];
+  /// Told of every part of the map that changed, as [area] is given, and of the zooms of the levels
+  /// that have more there now. Without zooms something was taken away.
+  final listeners = <void Function((double, double, double, double) area, Set<int>? zooms)>[];
 
   /// The important ones first.
   late List<StreetPlace> places = _places;
+
+  /// How many times each of the [places] is in the file and in the pieces: a city is in the pieces of
+  /// several zooms.
+  late final _times = _count(_places);
+
+  static Map<_PlaceKey, int> _count(List<StreetPlace> places) {
+    final out = <_PlaceKey, int>{};
+    for (final p in places) {
+      out.update(p._key, (n) => n + 1, ifAbsent: () => 1);
+    }
+    return out;
+  }
+
+  static int _order(StreetPlace a, StreetPlace b) {
+    final kinds = a.kind.index - b.kind.index;
+    return kinds != 0 ? kinds : b.people - a.people;
+  }
 
   /// Stops that are closed for works.
   late List<ClosedStop> closed = _closed;
@@ -316,6 +340,7 @@ class Streets {
   /// Lays more of the map beside what is there, or finer over coarser.
   void add(Streets piece) {
     if (!_pieces.add(piece)) return;
+    final zooms = {for (final p in piece.levels) p.zoom};
     for (final p in piece.levels) {
       var own = levels.where((l) => l.zoom == p.zoom).firstOrNull;
       if (own == null) {
@@ -327,7 +352,8 @@ class Streets {
       }
       own._add(p);
     }
-    _changed(piece);
+    _addPlaces(piece._places);
+    _changed(piece, zooms);
   }
 
   /// The level with tiles of this zoom, if there is one.
@@ -338,22 +364,46 @@ class Streets {
     for (final p in piece.levels) {
       levels.firstWhere((l) => l.zoom == p.zoom)._remove(p);
     }
-    _changed(piece);
+    _removePlaces(piece._places);
+    _changed(piece, null);
   }
 
-  void _changed(Streets piece) {
-    if (piece._places.isNotEmpty) {
-      // A city is in the pieces of several zooms.
-      final seen = <(StreetPlaceKind, String, int, int)>{};
-      places =
-          [
-            for (final s in [..._places, for (final p in _pieces) ...p._places])
-              if (seen.add((s.kind, s.name, (s.x * 8192).round(), (s.y * 8192).round()))) s,
-          ]..sort((a, b) {
-            final kinds = a.kind.index - b.kind.index;
-            return kinds != 0 ? kinds : b.people - a.people;
-          });
+  /// Puts new places among the others. Both lists are in order already: to sort all of them for
+  /// every piece would hold up the screen, there are tens of thousands.
+  void _addPlaces(List<StreetPlace> more) {
+    final fresh = <StreetPlace>[];
+    for (final p in more) {
+      final n = _times[p._key] ?? 0;
+      _times[p._key] = n + 1;
+      if (n == 0) fresh.add(p);
     }
+    if (fresh.isEmpty) return;
+    final had = places, out = <StreetPlace>[];
+    var i = 0;
+    for (final p in fresh) {
+      while (i < had.length && _order(had[i], p) <= 0) {
+        out.add(had[i++]);
+      }
+      out.add(p);
+    }
+    places = out..addAll(had.skip(i));
+  }
+
+  void _removePlaces(List<StreetPlace> less) {
+    final gone = <_PlaceKey>{};
+    for (final p in less) {
+      final n = _times[p._key]!;
+      n > 1 ? _times[p._key] = n - 1 : _times.remove(p._key);
+      if (n == 1) gone.add(p._key);
+    }
+    if (gone.isEmpty) return;
+    places = [
+      for (final p in places)
+        if (!gone.contains(p._key)) p,
+    ];
+  }
+
+  void _changed(Streets piece, Set<int>? zooms) {
     if (piece._closed.isNotEmpty) {
       final seen = <(String, int, int)>{};
       closed = [
@@ -362,7 +412,7 @@ class Streets {
       ];
     }
     for (final tell in [...listeners]) {
-      tell(piece.area);
+      tell(piece.area, zooms);
     }
   }
 
