@@ -310,14 +310,14 @@ class BoardLine extends StatelessWidget {
     final back = colorOf(m.shapes, d.line);
     return Container(
       margin: EdgeInsets.symmetric(vertical: scale),
-      padding: EdgeInsets.only(right: scale),
+      padding: EdgeInsets.all(2 * scale),
       decoration: BoxDecoration(
         color: back,
         borderRadius: BorderRadius.circular(7 * scale),
-        border: Border.all(color: Colors.black, width: 1.5 * scale),
-        boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 3, offset: Offset(0, 1))],
+        boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 3, offset: Offset(0, 1))],
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
             child: Padding(
@@ -334,23 +334,13 @@ class BoardLine extends StatelessWidget {
           ),
           Container(
             width: 44 * scale,
-            height: 15 * scale,
-            padding: EdgeInsets.symmetric(horizontal: 3 * scale),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(5 * scale),
-              border: Border.all(color: Colors.black, width: scale),
-            ),
+            padding: EdgeInsets.symmetric(horizontal: 5 * scale),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5 * scale)),
             child: Row(
               children: [
                 Text(
                   side == null ? '' : m.store.express.letters.of(side),
-                  style: TextStyle(
-                    fontSize: 11.5 * scale,
-                    height: 1.1,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.black,
-                  ),
+                  style: TextStyle(fontSize: 12 * scale, height: 1.1, fontWeight: FontWeight.w500, color: Hue.text),
                 ),
                 Expanded(
                   child: FittedBox(
