@@ -56,7 +56,7 @@ void main() {
     Finder chain(Finder what) => find.descendant(of: find.byType(ChainPanel), matching: what);
     await p.section('Маршрут');
     await p.tap('Stuttgart Hbf');
-    await p.tap('Остановка по пути');
+    await p.tap('Конструктор');
     await tester.enterText(find.byType(TextField), 'Durlach Bahnhof');
     await p.settle();
     await p.tap(find.byType(ListTile));

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:transi/logic/data.dart';
 import 'package:transi/logic/engine.dart';
 import 'package:transi/logic/service.dart';
-import 'package:transi/ui/panels/home_panel.dart';
 import 'package:transi/ui/panels/journey_panel.dart';
 import 'package:transi/ui/plan_sheet.dart';
 import 'package:transi/ui/way_card.dart';

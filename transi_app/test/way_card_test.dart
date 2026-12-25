@@ -160,7 +160,9 @@ void main() {
     expect(shown, greaterThan(0));
     await p.shot('g2-scrolled');
 
-    await p.tap('Сверху ваш путь, снизу место на часах');
+    await p.see(find.textContaining('| Легенда'));
+    await p.shot('g2-below');
+    await p.tap(find.textContaining('| Легенда'));
     expect(find.text('Пересадка впритык'), findsOneWidget);
     expect(find.byIcon(Icons.schedule), findsAny);
     await p.shot('g2-legend');

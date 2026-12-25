@@ -300,6 +300,14 @@ void main() {
     await s.tap(find.byTooltip('Поменять местами'));
     expect(y('Stuttgart Hbf'), lessThan(y('Hbf')));
     expect(find.byType(WayCard), findsAtLeastNWidgets(1));
+    // From a place to itself there is nothing to look for, not even a ride away and back.
+    await s.tap(find.text('Hbf').last);
+    await tester.enterText(find.byType(TextField), 'Stuttgart Hbf');
+    await s.settle();
+    await s.tap(find.byType(ListTile).first);
+    expect(find.textContaining('одно и то же место'), findsOneWidget);
+    expect(find.byType(WayCard), findsNothing);
+    await s.shot('08-same');
     await s.tap(find.byTooltip('Назад'));
     expect(find.text('Куда?'), findsOneWidget);
     await s.close();
@@ -319,7 +327,7 @@ void main() {
     expect(ice, findsWidgets);
     expect(find.text('Показать'), findsNothing);
 
-    await s.tap('Фильтры');
+    await s.tap(find.byTooltip('Фильтры'));
     await s.shot('10-filters');
     await s.tap('Deutschlandticket');
     await s.tap('Готово');

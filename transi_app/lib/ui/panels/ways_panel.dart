@@ -127,6 +127,8 @@ class _WaysPanelState extends State<WaysPanel> {
     final from = _from ?? m.here ?? await m.locateMe();
     if (stale()) return;
     if (from == null) return setState(() => _lost = true);
+    // The search would find a ride away and back.
+    if (_isSame(m)) return setState(() => _ways = const []);
     final q = _query = Query(from, to, _time ?? now(), m.filters, arrive: _arrive);
     final ways = await _look(q);
     if (stale()) return;
@@ -217,13 +219,15 @@ class _WaysPanelState extends State<WaysPanel> {
   }
 
   /// With a stop on the way the trip has parts, and those have a panel of their own.
-  Future<void> _addStop() async {
+  Future<void> _construct() async {
     final shell = Shell.of(context);
+    final to = _to ?? await open<PlaceRef>(context, const PickerPage(hint: 'Куда: остановка'));
+    if (to == null || !mounted) return;
     final stop = await open<PlaceRef>(context, const PickerPage(hint: 'Остановка по пути', here: false));
     if (stop == null || !mounted) return;
     final from = _from ?? ModelScope.read(context).here ?? await shell.here();
     if (from == null || !mounted) return;
-    shell.push(ChainView(Draft([from, stop, _to!], time: _time, arrive: _arrive)));
+    shell.push(ChainView(Draft([from, stop, to], time: _time, arrive: _arrive)));
   }
 
   Future<void> _swap() async {
@@ -300,24 +304,28 @@ class _WaysPanelState extends State<WaysPanel> {
           onTo: () => _pick(goal: true),
           onSwap: to == null ? null : _swap,
         ),
-        if (to == null)
-          const SizedBox(height: 10)
-        else if (keep != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: _keepButton(m, keep, trip, saved: saved),
-          )
-        else
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _addStop,
-              icon: const Icon(Icons.add, size: 19),
-              label: const Text('Остановка по пути'),
-            ),
-          ),
-        const FilterChips(),
         const SizedBox(height: 10),
+        if (keep == null || to != null) ...[
+          Row(
+            children: [
+              Expanded(
+                child: keep != null
+                    ? _keepButton(m, keep, trip, saved: saved)
+                    : Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _construct,
+                          icon: const Icon(Icons.extension_outlined, size: 20),
+                          label: const Text('Конструктор'),
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 8),
+              const FilterButton(),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
         if (to == null) ..._usual(m) else ..._found(m, shell),
       ],
     );
@@ -332,11 +340,9 @@ class _WaysPanelState extends State<WaysPanel> {
 
   /// Adds what is chosen above and leads back to the list.
   Widget _keepButton(AppModel m, Keep keep, SavedTrip? trip, {required bool saved}) {
-    final from = _from ?? m.here;
-    if (from != null && m.named(from) == m.named(_to!)) {
-      return const FilledButton(onPressed: null, child: Text('Это одно и то же место'));
+    if (keep == Keep.plan) {
+      return FilledButton(onPressed: _isSame(m) ? null : _keepPlan, child: const Text('Выбрать дни и время'));
     }
-    if (keep == Keep.plan) return FilledButton(onPressed: _keepPlan, child: const Text('Выбрать дни и время'));
     return FilledButton(
       onPressed: trip == null || saved
           ? null
@@ -359,11 +365,17 @@ class _WaysPanelState extends State<WaysPanel> {
     if (await PlanSheet.open(context, plan) == true && mounted) shell.back();
   }
 
+  /// Start and goal are one place.
+  bool _isSame(AppModel m) {
+    final from = _from ?? m.here, to = _to;
+    return from != null && to != null && m.named(from) == m.named(to);
+  }
+
   /// The trip that the star keeps. Where one just stands is not a place to keep: the stop where the
   /// ways begin or end takes its place. Null as long as no way is known.
   SavedTrip? _toKeep(AppModel m) {
     final from = _from, to = _to;
-    if (to == null) return null;
+    if (to == null || _isSame(m)) return null;
     final open = from == null || from == m.here, home = to == m.here;
     if (!open && !home) return SavedTrip(from, to);
     PlaceRef stop(Call c) => PlaceRef(c.name, c.lat, c.lon);
@@ -475,6 +487,8 @@ class _WaysPanelState extends State<WaysPanel> {
             ],
           ),
         )
+      else if (_isSame(m))
+        const Panel(child: Text('«Откуда» и «Куда» это одно и то же место. Выберите другую остановку.'))
       else if (ways.isEmpty)
         Panel(
           child: Text(
@@ -513,7 +527,7 @@ class _WaysPanelState extends State<WaysPanel> {
             ),
           ],
         ),
-      if (_far.isEmpty && !_silent) const DataAge(),
+      if (ways != null && ways.isNotEmpty) LegendButton(isLive: _far.isEmpty),
     ];
   }
 }
