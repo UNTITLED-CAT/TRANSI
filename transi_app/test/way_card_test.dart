@@ -5,6 +5,7 @@ import 'package:transi/logic/clock.dart' as time;
 import 'package:transi/logic/data.dart';
 import 'package:transi/logic/engine.dart';
 import 'package:transi/logic/words.dart';
+import 'package:transi/logic/settings.dart';
 import 'package:transi/ui/way_card.dart';
 import 'package:transit_core/transit_core.dart';
 
@@ -166,7 +167,27 @@ void main() {
     expect(find.text('Пересадка впритык'), findsOneWidget);
     expect(find.byIcon(Icons.schedule), findsAny);
     await p.shot('g2-legend');
+    expect(find.textContaining('Экономия трафика. '), findsOneWidget);
     await p.tap('Понятно');
+    expect(find.text('HALF | Легенда'), findsOneWidget);
+    p.model.setLive(p.model.store.live.copyWith(onMobile: LiveMode.timetable));
+    await p.settle();
+    await p.see(find.textContaining('| Легенда'));
+    expect(find.text('OFFLINE | Легенда'), findsOneWidget);
+    p.model.setLive(const LiveSettings());
+    p.model
+      ..connected = false
+      ..region = const LiveState.none();
+    await p.settle();
+    expect(find.text('OFFLINE | Легенда'), findsOneWidget);
+    p.model
+      ..connected = true
+      ..region = LiveState(time.now(), const {});
+    p.model.setLive(const LiveSettings());
+    await p.settle();
+    await p.see(find.textContaining('| Легенда'));
+    expect(find.text('LIVE | Легенда'), findsOneWidget);
+    await p.shot('g2-live');
     expect(find.text('Пересадка впритык'), findsNothing);
     await p.close();
   });

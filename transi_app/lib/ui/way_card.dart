@@ -519,7 +519,7 @@ class LegendButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = ModelScope.of(context), fresh = m.region.isFresh(now());
+    final sign = liveSign(ModelScope.of(context));
     return Center(
       child: TextButton.icon(
         onPressed: () => showModalBottomSheet<void>(
@@ -528,8 +528,8 @@ class LegendButton extends StatelessWidget {
           isScrollControlled: true,
           builder: (_) => StripLegend(isLive: isLive),
         ),
-        icon: Icon(!isLive ? Icons.public : (fresh ? Icons.sensors : Icons.schedule), size: 17),
-        label: Text('${!isLive ? 'Через интернет' : (fresh ? 'LIVE' : liveLine(m))} | Легенда'),
+        icon: Icon(isLive ? sign.icon : Icons.public, size: 17),
+        label: Text('${isLive ? sign.word : 'Через интернет'} | Легенда'),
       ),
     );
   }
@@ -544,7 +544,7 @@ class StripLegend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = ModelScope.of(context), fresh = m.region.isFresh(now());
+    final sign = liveSign(ModelScope.of(context));
     Widget row(double width, Widget sign, String title, String text) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -593,14 +593,7 @@ class StripLegend extends StatelessWidget {
               'Время подписано над списком. Кружок: сейчас',
             ),
             if (isLive) ...[
-              row(
-                24,
-                Icon(fresh ? Icons.sensors : Icons.schedule, color: Hue.accent),
-                fresh ? 'LIVE' : 'Без живых данных',
-                fresh
-                    ? 'Опоздания уже учтены. ${liveLine(m)}'
-                    : 'Время по расписанию, опоздания города сейчас не загружены',
-              ),
+              row(24, Icon(sign.icon, color: Hue.accent), sign.word, sign.about),
               TextButton(onPressed: () => LiveSheet.open(context), child: const Text('Настроить живые данные')),
             ],
             const SizedBox(height: 10),
