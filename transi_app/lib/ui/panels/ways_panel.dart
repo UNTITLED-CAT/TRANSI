@@ -48,6 +48,9 @@ class _WaysPanelState extends State<WaysPanel> {
 
   List<Journey>? _ways;
 
+  /// What stays in sight when the panel is pulled down.
+  final _head = GlobalKey();
+
   /// What was found online, by its way: there the region on the phone does not reach.
   final _far = Map<Journey, OnlineJourney>.identity();
 
@@ -174,6 +177,8 @@ class _WaysPanelState extends State<WaysPanel> {
   }
 
   void _change(VoidCallback what) {
+    // A new question: the answer should be seen.
+    Shell.of(context).unfold(context);
     setState(() {
       what();
       _ways = null;
@@ -228,73 +233,82 @@ class _WaysPanelState extends State<WaysPanel> {
     final m = ModelScope.of(context), shell = Shell.of(context), root = shell.isRoot(context);
     final from = _from, to = _to;
     final keep = widget.keep, trip = _toKeep(m), saved = trip != null && m.isSaved(trip);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _head.currentContext != null) shell.foldAt(context, 26 + _head.currentContext!.size!.height);
+    });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // The start of the section has nothing to say up there.
-        if (!root) ...[
-          Row(
-            children: [
-              IconButton(
-                tooltip: 'Назад',
-                icon: const Icon(Icons.arrow_back, color: Hue.accent),
-                onPressed: shell.back,
-              ),
-              if (keep != null)
-                Expanded(
-                  child: Text(
-                    keep == Keep.trip ? 'Новый маршрут' : 'Новая поездка по дням',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                )
-              else ...[
-                const Spacer(),
-                if (to != null)
+        Column(
+          key: _head,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The start of the section has nothing to say up there.
+            if (!root) ...[
+              Row(
+                children: [
                   IconButton(
-                    tooltip: saved ? 'Убрать из моих поездок' : 'Добавить в мои поездки',
-                    icon: Icon(saved ? Icons.star : Icons.star_border, color: Hue.accent),
-                    onPressed: trip == null
-                        ? null
-                        : () {
-                            m.toggleSaved(trip);
-                            // Which stop stands for the present place is not seen here.
-                            if (!saved) _sayStop(trip);
-                          },
+                    tooltip: 'Назад',
+                    icon: const Icon(Icons.arrow_back, color: Hue.accent),
+                    onPressed: shell.back,
                   ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 4),
-        ],
-        _FromTo(
-          from: from == null ? 'Моё место' : m.titleOf(from),
-          to: to == null ? null : m.titleOf(to),
-          onFrom: () => _pick(goal: false),
-          onTo: () => _pick(goal: true),
-          onSwap: to == null ? null : _swap,
-        ),
-        const SizedBox(height: 10),
-        if (keep == null || to != null) ...[
-          Row(
-            children: [
-              Expanded(
-                child: keep != null
-                    ? _keepButton(m, keep, trip, saved: saved)
-                    : Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: _construct,
-                          icon: const Icon(Icons.extension_outlined, size: 20),
-                          label: const Text('Конструктор'),
-                        ),
+                  if (keep != null)
+                    Expanded(
+                      child: Text(
+                        keep == Keep.trip ? 'Новый маршрут' : 'Новая поездка по дням',
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
+                    )
+                  else ...[
+                    const Spacer(),
+                    if (to != null)
+                      IconButton(
+                        tooltip: saved ? 'Убрать из моих поездок' : 'Добавить в мои поездки',
+                        icon: Icon(saved ? Icons.star : Icons.star_border, color: Hue.accent),
+                        onPressed: trip == null
+                            ? null
+                            : () {
+                                m.toggleSaved(trip);
+                                // Which stop stands for the present place is not seen here.
+                                if (!saved) _sayStop(trip);
+                              },
+                      ),
+                  ],
+                ],
               ),
-              const SizedBox(width: 8),
-              const FilterButton(),
+              const SizedBox(height: 4),
             ],
-          ),
-          const SizedBox(height: 10),
-        ],
+            _FromTo(
+              from: from == null ? 'Моё место' : m.titleOf(from),
+              to: to == null ? null : m.titleOf(to),
+              onFrom: () => _pick(goal: false),
+              onTo: () => _pick(goal: true),
+              onSwap: to == null ? null : _swap,
+            ),
+            const SizedBox(height: 10),
+            if (keep == null || to != null) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: keep != null
+                        ? _keepButton(m, keep, trip, saved: saved)
+                        : Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: _construct,
+                              icon: const Icon(Icons.extension_outlined, size: 20),
+                              label: const Text('Конструктор'),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 8),
+                  const FilterButton(),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
+          ],
+        ),
         if (to == null) ..._usual(m) else ..._found(m, shell),
       ],
     );

@@ -16,6 +16,7 @@ import 'package:transi/ui/panels/map_panel.dart';
 import 'package:transi/ui/panels/run_panel.dart';
 import 'package:transi/ui/panels/station_panel.dart';
 import 'package:transi/ui/parts.dart';
+import 'package:transi/ui/shell.dart';
 import 'package:transi/ui/transit_map.dart';
 import 'package:transi/ui/way_card.dart';
 import 'package:transit_core/transit_core.dart';
@@ -421,6 +422,9 @@ void main() {
     await p.shot('48-large-following-below');
     await p.section('Карта');
     await p.shot('49-large-map-following');
+    await p.section('Маршрут');
+    await p.tap(find.byKey(Shell.handle));
+    await p.shot('49-large-ways-folded');
     await p.section('Поездки');
     await p.shot('50-large-trips');
     late[p.model.store.followed!.journey.rides.first.run] = 1500;

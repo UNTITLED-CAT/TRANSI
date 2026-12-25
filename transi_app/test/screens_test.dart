@@ -7,6 +7,7 @@ import 'package:transi/logic/clock.dart' as clock;
 import 'package:transi/logic/data.dart';
 import 'package:transi/logic/settings.dart';
 import 'package:transi/ui/map_layers.dart';
+import 'package:transi/ui/over_map.dart';
 import 'package:transi/ui/panels/home_panel.dart';
 import 'package:transi/ui/panels/journey_panel.dart';
 import 'package:transi/ui/panels/map_panel.dart';
@@ -310,6 +311,42 @@ void main() {
     await s.shot('08-same');
     await s.tap(find.byTooltip('Назад'));
     expect(find.text('Куда?'), findsOneWidget);
+    await s.close();
+  });
+
+  testWidgets('the panel of the ways folds up to its fields, and stays so until something is asked', (tester) async {
+    final s = await Phone.open(tester, evening, here: home), handle = find.byKey(Shell.handle);
+    final menu = tester.getTopLeft(find.byType(NavigationBar)).dy;
+    double top(Finder f) => tester.getTopLeft(f).dy;
+    void folded(Finder below) {
+      final row = tester.getBottomLeft(find.byTooltip('Фильтры: 1')).dy;
+      expect(row, inInclusiveRange(menu - 20, menu));
+      expect(top(below), greaterThanOrEqualTo(menu));
+      expect(find.byTooltip('Слои карты'), findsOneWidget);
+      expect(find.byType(AgePill), findsNothing);
+    }
+
+    await s.section('Маршрут');
+    expect(find.byTooltip('Слои карты'), findsNothing);
+    await s.tap(handle);
+    folded(find.text('Мои поездки'));
+    await s.shot('07-ways-folded');
+    await s.section('Карта');
+    expect(top(handle), greaterThan(menu - 100));
+    await s.section('Маршрут');
+    folded(find.text('Мои поездки'));
+
+    await tester.drag(handle, const Offset(0, -500));
+    await s.settle();
+    await s.tap('Stuttgart Hbf');
+    expect(top(find.byType(WayCard).first), lessThan(menu));
+    // Pulled down by hand it stops there too.
+    await tester.drag(handle, const Offset(0, 700));
+    await s.settle();
+    folded(find.byType(WayCard).first);
+    await s.shot('08-ways-folded');
+    await s.tap(find.byTooltip('Поменять местами'));
+    expect(top(find.byType(WayCard).first), lessThan(menu));
     await s.close();
   });
 

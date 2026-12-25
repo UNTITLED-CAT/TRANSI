@@ -190,6 +190,9 @@ class _Entry {
 
   /// How things stood when another view came on top.
   double? height, scroll;
+
+  /// How much of the panel is seen at least. Null: as much as of the one under the map.
+  double? fold;
   MapCamera? camera;
 
   /// What the camera went to already.
@@ -238,6 +241,9 @@ class ShellState extends State<Shell> {
 
   /// The lowest height of the panel, as a share of the screen.
   double _line = Shell.line;
+
+  /// The view that it was found for.
+  _Entry? _lined;
 
   /// The next departures of the saved trips, for the list and for the bar over the menu.
   final nextRides = ValueNotifier<Map<SavedTrip, List<Journey>>>(const {});
@@ -314,7 +320,7 @@ class ShellState extends State<Shell> {
   void push(View view) {
     _keep();
     setState(() => _views.add(_Entry(view)));
-    _settle(_heightOf(view), 0);
+    _settle(null, 0);
   }
 
   /// Shows what was chosen on the map. What was chosen before stays below, for the way back.
@@ -329,7 +335,7 @@ class ShellState extends State<Shell> {
       ];
       if (picked.length > _choices) _views.remove(picked.first);
     });
-    _settle(_heightOf(view), 0);
+    _settle(null, 0);
   }
 
   static const _choices = 12;
@@ -337,7 +343,7 @@ class ShellState extends State<Shell> {
   /// Puts [view] in place of the one on top.
   void replace(View view) {
     setState(() => _views.last = _Entry(view));
-    _settle(_heightOf(view), 0);
+    _settle(null, 0);
   }
 
   /// The arrow in the app: to what was open before, and to its place on the map.
@@ -376,7 +382,7 @@ class ShellState extends State<Shell> {
       if (section == Section.trips && at > 0) trips.removeRange(at, trips.length);
       return _switch(section, keep: true);
     }
-    if (_views.length == 1) return _settle(_heightOf(_top.view), 0);
+    if (_views.length == 1) return _settle(null, 0);
     setState(() => _views.removeRange(1, _views.length));
     _restore();
   }
@@ -391,11 +397,11 @@ class ShellState extends State<Shell> {
   /// Looks for a way in the section that is made for it. Without a goal it asks for one.
   void plan(PlaceRef? from, PlaceRef? to) {
     _keep();
-    final pile = _piles[Section.route]!
+    _piles[Section.route]!
       ..removeRange(1, _piles[Section.route]!.length)
       ..add(_Entry(WaysView(from, to)));
     setState(() => _section = Section.route);
-    _settle(_heightOf(pile.last.view), 0);
+    _settle(null, 0);
   }
 
   /// Follows a journey and shows it where it lives from now on.
@@ -428,7 +434,7 @@ class ShellState extends State<Shell> {
     if (_section == Section.map) _tripSeen = true;
     _top
       // The lowest height may be another one next time, and the map starts with its stations out of sight.
-      ..height = _top.view is MapView || _isLow ? null : _extent.value
+      ..height = _top.view is MapView || _isLow && _top.fold == null ? null : _extent.value
       ..scroll = _scroll?.hasClients ?? false ? _scroll!.offset : 0
       ..camera = _map.camera;
   }
@@ -436,7 +442,7 @@ class ShellState extends State<Shell> {
   void _restore({bool move = true}) {
     if (!mounted) return;
     final e = _top;
-    _settle(e.height ?? _heightOf(e.view), e.scroll ?? 0);
+    _settle(e.height, e.scroll ?? 0);
     if (!move) return;
     if (e.camera case final c?) _map.move(c.center, c.zoom);
     _aim(e);
@@ -446,21 +452,41 @@ class ShellState extends State<Shell> {
   bool get _isLow => _extent.value <= _line + .01;
 
   /// A touch of the handle does what pulling it does.
-  void _toggle() => _settle(_isLow ? Shell.half : _line, 0);
+  void _toggle() => _settle(_isLow ? math.max(Shell.half, _heightOf(_top.view)) : _line, 0);
+
+  /// Shows what is below the fold again.
+  void unfold(BuildContext context) {
+    if (_entryOf(context) == _top && _isLow) _settle(null, 0);
+  }
+
+  /// A panel says how much of it stays when it is pulled down: everything below that is cut off.
+  void foldAt(BuildContext context, double height) {
+    final entry = _entryOf(context);
+    if (entry == null || entry.fold == height) return;
+    setState(() => entry.fold = height);
+  }
 
   double _heightOf(View view) => view.height == Shell.line ? _line : view.height;
 
-  void _settle(double height, double scroll) => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!mounted || !_sheet.isAttached) return;
-    unawaited(
-      _sheet.animateTo(
-        height.clamp(_line, Shell.full),
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      ),
-    );
-    if (_scroll?.hasClients ?? false) _scroll!.jumpTo(scroll.clamp(0, _scroll!.position.maxScrollExtent));
-  });
+  /// Null is the height at which the view on top opens.
+  void _settle(double? height, double scroll) {
+    // A touch alone draws no frame.
+    SchedulerBinding.instance
+      ..scheduleFrame()
+      ..addPostFrameCallback((_) {
+        if (!mounted || !_sheet.isAttached) return;
+        // Another lowest height moves the panel without a word.
+        _extent.value = _sheet.size;
+        unawaited(
+          _sheet.animateTo(
+            (height ?? _heightOf(_top.view)).clamp(_line, Shell.full),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+          ),
+        );
+        if (_scroll?.hasClients ?? false) _scroll!.jumpTo(scroll.clamp(0, _scroll!.position.maxScrollExtent));
+      });
+  }
 
   /// Moves the map to what [e] shows, once: then it belongs to the traveller again.
   void _aim(_Entry e) {
@@ -617,10 +643,10 @@ class ShellState extends State<Shell> {
   Widget _body(BuildContext context, double height) {
     final m = ModelScope.of(context), top = _top, safe = MediaQuery.paddingOf(context).top;
     final bar = _bar(context), barHeight = _barHeight(context, bar);
-    // The lowest height depends on the bar.
-    final line = ((MapPanel.height + barHeight) / height).clamp(.1, .5);
+    // The lowest height depends on the bar, and on what the panel wants to keep in sight.
+    final line = (((top.fold ?? MapPanel.height) + barHeight) / height).clamp(.1, .58);
     if ((line - _line).abs() > .001) {
-      final low = top.view is MapView && _isLow, starts = !_sheet.isAttached;
+      final low = (top.view is MapView || top == _lined) && _isLow, starts = !_sheet.isAttached;
       _line = line;
       if (low) {
         _settle(line, 0);
@@ -630,6 +656,7 @@ class ShellState extends State<Shell> {
         });
       }
     }
+    _lined = top;
     return Stack(
       children: [
         Positioned.fill(
@@ -676,7 +703,9 @@ class ShellState extends State<Shell> {
                   Expanded(
                     child: Align(
                       alignment: Alignment.topLeft,
-                      child: _views.length > 1
+                      child: top.view.full
+                          ? null
+                          : _views.length > 1
                           ? RoundButton(icon: Icons.arrow_back, label: 'Назад', onTap: back)
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -744,7 +773,8 @@ class ShellState extends State<Shell> {
   /// The buttons on the map go when the panel is over it, as in a full one that is pulled up.
   Widget _whileMapSeen({required Widget child}) => ValueListenableBuilder(
     valueListenable: _extent,
-    builder: (context, extent, child) => extent > .72 || _top.view.full ? const SizedBox.shrink() : child!,
+    builder: (context, extent, child) =>
+        extent > .72 || _top.view.full && _top.fold == null ? const SizedBox.shrink() : child!,
     child: child,
   );
 
