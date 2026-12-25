@@ -172,7 +172,7 @@ class _StationsState extends State<_Stations> {
   Widget _card(AppModel m, ShellState shell, PlaceRef p, List<BoardRow> rows, double scale) {
     final walk = m.walkTo(p);
     Widget column(int from) => SizedBox(
-      width: MapBoard.wide * scale,
+      width: (MapBoard.wide - 2 * MapBoard.pad) * scale,
       child: Column(
         children: [
           for (var i = from; i < from + 2; i++)

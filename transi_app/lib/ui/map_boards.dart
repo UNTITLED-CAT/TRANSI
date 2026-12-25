@@ -18,7 +18,10 @@ class MapBoard {
   const MapBoard(this.place, this.at, this.box, this.side, this.rows);
 
   /// Sizes at normal letters.
-  static const wide = 82.0, line = 22.0, edge = 1.0;
+  static const wide = 86.0, line = 22.0, edge = 2.0;
+
+  /// Between the sides of a board and its departures.
+  static const pad = 3.0;
 
   /// Between the stop and its board.
   static const gap = 11.0;
@@ -254,12 +257,13 @@ class BoardCard extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: MediaQuery.withNoTextScaling(
-        // The departures stand on the map by themselves, nothing lies behind them.
         child: Material(
-          type: MaterialType.transparency,
+          color: Colors.white,
+          elevation: 3,
+          borderRadius: BorderRadius.circular(10),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(8),
             child: Stack(
               children: [
                 // A departure that has left makes room, the others move up.
@@ -268,8 +272,8 @@ class BoardCard extends StatelessWidget {
                     key: ValueKey((r.departure.run, r.departure.stop)),
                     duration: glide,
                     curve: Curves.easeInOut,
-                    left: 0,
-                    right: 0,
+                    left: MapBoard.pad * scale,
+                    right: MapBoard.pad * scale,
                     top: (MapBoard.edge + i * MapBoard.line) * scale,
                     height: MapBoard.line * scale,
                     child: _Appearing(glide, child: BoardLine(place, r, scale)),
@@ -311,11 +315,7 @@ class BoardLine extends StatelessWidget {
     return Container(
       margin: EdgeInsets.symmetric(vertical: scale),
       padding: EdgeInsets.all(2 * scale),
-      decoration: BoxDecoration(
-        color: back,
-        borderRadius: BorderRadius.circular(7 * scale),
-        boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 3, offset: Offset(0, 1))],
-      ),
+      decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(7 * scale)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
