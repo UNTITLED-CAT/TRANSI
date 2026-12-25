@@ -104,13 +104,16 @@ class FarRunView extends View {
 }
 
 class WaysView extends View {
-  const WaysView(this.from, this.to, {this.time, this.arrive = false}) : keep = null;
+  const WaysView(this.from, this.to, {this.time, this.arrive = false, this.isOpen = false}) : keep = null;
 
   /// The same panel, but what is chosen there is added to the trips.
-  const WaysView.add(Keep this.keep) : from = null, to = null, time = null, arrive = false;
+  const WaysView.add(Keep this.keep) : from = null, to = null, time = null, arrive = false, isOpen = true;
 
-  /// Without a start it is the present place, without a goal the panel asks for it.
+  /// Without a start it is the present place, unless [isOpen]. Without a goal the panel asks for it.
   final PlaceRef? from, to;
+
+  /// The start is not chosen yet: nobody looks for the present place before the traveller says so.
+  final bool isOpen;
 
   /// Null is now.
   final int? time;
@@ -123,7 +126,7 @@ class WaysView extends View {
   bool get ownBack => true;
 
   @override
-  Widget panel() => WaysPanel(from, to, time: time, arrive: arrive, keep: keep);
+  Widget panel() => WaysPanel(from, to, time: time, arrive: arrive, keep: keep, isOpen: isOpen);
 }
 
 /// A trip that the traveller puts together out of parts.
@@ -174,7 +177,7 @@ class FollowedView extends View {
 /// The menu at the bottom. Another section is one more line here.
 enum Section {
   map('Карта', Icons.map_outlined, Icons.map, MapView()),
-  route('Маршрут', Icons.route_outlined, Icons.route, WaysView(null, null)),
+  route('Маршрут', Icons.route_outlined, Icons.route, WaysView(null, null, isOpen: true)),
   trips('Поездки', Icons.star_border, Icons.star, HomeView());
 
   const Section(this.title, this.icon, this.iconOn, this.root);
@@ -801,20 +804,24 @@ class ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      // A panel with a way back of its own has nothing to say up there.
-                      child: top.view.ownBack
-                          ? null
-                          : _views.length > 1
-                          ? RoundButton(icon: Icons.arrow_back, label: 'Назад', onTap: back)
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const AgePill(),
-                                if (m.isEnding) ...[const SizedBox(height: 8), const EndingPill()],
-                              ],
-                            ),
+                    // A panel with a way back of its own has nothing to say up there.
+                    child: Stack(
+                      children: [
+                        Fade(
+                          shown: !top.view.ownBack && _views.length > 1,
+                          child: RoundButton(icon: Icons.arrow_back, label: 'Назад', onTap: back),
+                        ),
+                        Fade(
+                          shown: !top.view.ownBack && _views.length == 1,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const AgePill(),
+                              if (m.isEnding) ...[const SizedBox(height: 8), const EndingPill()],
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -830,13 +837,15 @@ class ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             ),
           ),
         ),
-        if (top.view is MapView || top.view is StationView)
-          ListenableBuilder(
-            listenable: _moves,
-            builder: (context, child) =>
-                Positioned(left: 14, bottom: _edge * height + 14, child: _edge > .72 ? const SizedBox() : child!),
-            child: ExpressPill(on: m.store.mapBoards, onTap: _express),
+        ListenableBuilder(
+          listenable: _moves,
+          builder: (context, child) => Positioned(
+            left: 14,
+            bottom: _edge * height + 14,
+            child: Fade(shown: (top.view is MapView || top.view is StationView) && _edge <= .72, child: child!),
           ),
+          child: ExpressPill(on: m.store.mapBoards, onTap: _express),
+        ),
         for (final s in [...Section.values.where((s) => s != _above), _above])
           Offstage(
             key: ValueKey(s),
@@ -900,7 +909,7 @@ class ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   /// The buttons on the map go when the panel is over it, as in a full one that is pulled up.
   Widget _whileMapSeen({required Widget child}) => ListenableBuilder(
     listenable: _moves,
-    builder: (context, child) => _edge > .72 || _top.view.full && _top.fold == null ? const SizedBox.shrink() : child!,
+    builder: (context, child) => Fade(shown: _edge <= .72 && !(_top.view.full && _top.fold == null), child: child!),
     child: child,
   );
 

@@ -90,7 +90,7 @@ void main() {
     await s.tap(find.byTooltip('Добавить маршрут'));
     // The same panel as in the section of the ways.
     expect(find.text('Новый маршрут'), findsOneWidget);
-    await s.tap(find.text('Моё место').last);
+    await s.tap(find.text('Откуда?').last);
     await choose('Ebertstr');
     await s.shot('19-trip-new');
     await s.tap('Куда?');
@@ -105,6 +105,13 @@ void main() {
     await s.section('Маршрут');
     await s.tap('Куда?');
     await choose('Mühlburger Tor');
+    // With the goal first nobody takes the present place for the start.
+    expect(find.text('Откуда?').hitTestable(), findsOneWidget);
+    expect(find.text('Моё место'), findsNothing);
+    expect(find.byType(WayCard), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await s.shot('19-open-start');
+    await s.tap('От моего места');
     expect(find.text('Моё место'), findsOneWidget);
     await s.tap(find.byTooltip('Добавить в мои поездки'));
     expect(s.model.titleOf(s.model.store.trips.last.to), 'Mühlburger Tor');
@@ -467,6 +474,29 @@ void main() {
     await s.tap(find.byTooltip('Дата и время'));
     await s.tap('Ехать сейчас');
     expect(find.textContaining(RegExp(r'^к \d\d:\d\d$')), findsNothing);
+    await s.close();
+  });
+
+  testWidgets('what stands on the map comes and goes softly', (tester) async {
+    final s = await Phone.open(tester, evening);
+    double seen(Type of) {
+      final fade = find.ancestor(of: find.byType(of), matching: find.byType(FadeTransition));
+      return fade.evaluate().isEmpty ? 0 : tester.widget<FadeTransition>(fade.first).opacity.value;
+    }
+
+    for (final to in [Section.route, Section.map, Section.trips, Section.map]) {
+      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(to.title)));
+      await tester.pump();
+      final way = <(double, double)>[];
+      for (var i = 0; i < 25; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        way.add((seen(ExpressPill), seen(AgePill)));
+      }
+      final end = to == Section.map ? 1.0 : 0.0;
+      expect(way.last, (end, end), reason: 'to $to');
+      expect(way.where((w) => w.$1 > 0 && w.$1 < 1).length, greaterThan(10), reason: 'to $to');
+      expect(way.where((w) => w.$2 > 0 && w.$2 < 1).length, greaterThan(10), reason: 'to $to');
+    }
     await s.close();
   });
 
