@@ -99,24 +99,23 @@ class FarRunView extends View {
 }
 
 class WaysView extends View {
-  const WaysView(this.from, this.to, {this.time, this.arrive = false}) : keep = null;
+  const WaysView(this.from, this.to, {this.time}) : keep = null;
 
   /// The same panel, but what is chosen there is added to the trips.
-  const WaysView.add(Keep this.keep) : from = null, to = null, time = null, arrive = false;
+  const WaysView.add(Keep this.keep) : from = null, to = null, time = null;
 
   /// Without a start it is the present place, without a goal the panel asks for it.
   final PlaceRef? from, to;
 
   /// Null is now.
   final int? time;
-  final bool arrive;
   final Keep? keep;
 
   @override
   double get height => Shell.full;
 
   @override
-  Widget panel() => WaysPanel(from, to, time: time, arrive: arrive, keep: keep);
+  Widget panel() => WaysPanel(from, to, time: time, keep: keep);
 }
 
 /// A trip that the traveller puts together out of parts.
