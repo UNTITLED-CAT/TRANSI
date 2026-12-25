@@ -486,7 +486,7 @@ class _TransitMapState extends State<TransitMap> {
     // Those that are seen come first: only a few are asked for online.
     final places = {for (final b in _boards) b.place, ..._candidatesNow}.toList();
     _boardsLoaded = now();
-    final rows = await ModelScope.read(context).mapBoards(places, ask: 3);
+    final rows = await ModelScope.read(context).mapBoards(places, ask: 6);
     _boardsSoon = null;
     if (!mounted) return;
     setState(() {

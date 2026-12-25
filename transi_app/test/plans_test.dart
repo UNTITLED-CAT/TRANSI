@@ -104,6 +104,11 @@ void main() {
     await p.shot('b4-later');
     expect(p.model.store.followed!.journey.departure, own.departure);
     expect((Store(p.model.store.file)..load()).later.single.journey.departure, ways.first.departure);
+    // It opens like any other, and says that it waits already.
+    await p.tap(text('один раз'));
+    expect(find.byType(JourneyPanel), findsOneWidget);
+    expect(find.text('Уже запланирована'), findsOneWidget);
+    await p.tap(find.byTooltip('Назад'));
     await p.tap(find.byTooltip('Убрать из запланированных'));
     expect(p.model.store.later, isEmpty);
     await p.close();

@@ -155,14 +155,16 @@ void main() {
     await s.close();
   });
 
-  testWidgets('saving asks only for what is open, the timetable alone for nothing', (tester) async {
+  testWidgets('saving asks for what is open and for a few boards, the timetable alone for nothing', (tester) async {
     final net = FakeTransitous(table);
     final s = await Phone.open(tester, evening, size: phone, online: net.call);
     expect(s.model.liveMode, LiveMode.saving);
     await s.tap('Экспресс');
     await tester.pump(const Duration(seconds: 30));
     await s.settle();
-    expect(net.asked, isEmpty);
+    expect(net.asked, hasLength(inInclusiveRange(1, 12)));
+    await s.tap('Экспресс');
+    net.asked.clear();
     await s.tap(find.byType(AgePill));
     await s.shot('v8-live');
     expect(find.text('Обновить весь город сейчас, до 4,3 МБ'), findsOneWidget);

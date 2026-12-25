@@ -18,7 +18,10 @@ class MapBoard {
   const MapBoard(this.place, this.at, this.box, this.side, this.rows);
 
   /// Sizes at normal letters.
-  static const wide = 84.0, line = 19.0, edge = 4.0;
+  static const wide = 86.0, line = 22.0, edge = 2.0;
+
+  /// Between the sides of a board and its departures.
+  static const pad = 3.0;
 
   /// Between the stop and its board.
   static const gap = 11.0;
@@ -257,7 +260,7 @@ class BoardCard extends StatelessWidget {
         child: Material(
           color: Colors.white,
           elevation: 3,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
@@ -269,8 +272,8 @@ class BoardCard extends StatelessWidget {
                     key: ValueKey((r.departure.run, r.departure.stop)),
                     duration: glide,
                     curve: Curves.easeInOut,
-                    left: 5 * scale,
-                    right: 6 * scale,
+                    left: MapBoard.pad * scale,
+                    right: MapBoard.pad * scale,
                     top: (MapBoard.edge + i * MapBoard.line) * scale,
                     height: MapBoard.line * scale,
                     child: _Appearing(glide, child: BoardLine(place, r, scale)),
@@ -284,8 +287,9 @@ class BoardCard extends StatelessWidget {
   }
 }
 
-/// One departure as the express mode writes it: the line, one letter for where it goes, and the
-/// minutes until it leaves, in a colour that tells how sure they are.
+/// One departure as the express mode writes it, a badge in the colour of the line: its number,
+/// and in a white field one letter for where it goes and the minutes until it leaves, in a colour
+/// that tells how sure they are.
 class BoardLine extends StatelessWidget {
   const BoardLine(this.place, this.row, this.scale, {super.key});
 
@@ -307,31 +311,58 @@ class BoardLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = ModelScope.of(context), d = row.departure;
     final side = m.directions(place).side(d.line, d.headsign);
-    return Row(
-      children: [
-        SizedBox(
-          width: 34 * scale,
-          height: 16 * scale,
-          child: LineBox(d.line, size: 11.5 * scale),
-        ),
-        SizedBox(
-          width: 18 * scale,
-          child: Text(
-            side == null ? '' : m.store.express.letters.of(side),
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12.5 * scale, color: Hue.text),
+    final back = colorOf(m.shapes, d.line);
+    return Container(
+      margin: EdgeInsets.symmetric(vertical: scale),
+      padding: EdgeInsets.all(2 * scale),
+      decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(7 * scale)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 2 * scale),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  d.line.name,
+                  maxLines: 1,
+                  style: TextStyle(fontSize: 12.5 * scale, fontWeight: FontWeight.w700, color: inkOn(back)),
+                ),
+              ),
+            ),
           ),
-        ),
-        Expanded(
-          child: Text(
-            row.cancelled ? '×' : '${_minutes(row)}',
-            textAlign: TextAlign.right,
-            maxLines: 1,
-            softWrap: false,
-            style: TextStyle(fontSize: 14 * scale, fontWeight: FontWeight.w700, color: _ink(row)),
+          Container(
+            width: 44 * scale,
+            padding: EdgeInsets.symmetric(horizontal: 5 * scale),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5 * scale)),
+            child: Row(
+              children: [
+                Text(
+                  side == null ? '' : m.store.express.letters.of(side),
+                  style: TextStyle(fontSize: 12 * scale, height: 1.1, fontWeight: FontWeight.w500, color: Hue.text),
+                ),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      row.cancelled ? '×' : '${_minutes(row)}',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 12.5 * scale,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                        color: _ink(row),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

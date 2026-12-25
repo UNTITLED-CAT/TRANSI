@@ -120,6 +120,8 @@ class AppModel extends ChangeNotifier {
   Future<void> resume() async {
     _network ??= Connectivity().onConnectivityChanged.listen(_onNetwork);
     _onNetwork(await Connectivity().checkConnectivity());
+    // What was fetched before the app left the screen has grown old: do not wait for the next turn.
+    if (region.age(now()) >= store.live.every(wifi: wifi)) unawaited(refreshRegion());
     // After a long time nobody remembers what was on the screen: a new timetable may take over.
     if (_left != null && now() - _left! > 1800 && follower == null && packs.waiting(info.id) != null) {
       if (reopen case final again?) return again();
@@ -250,9 +252,10 @@ class AppModel extends ChangeNotifier {
   /// The version that the first screen tells of.
   Release? get newVersion => updates.next?.version == store.updateLater ? null : updates.next;
 
-  /// Once a day, a few hundred bytes. [asked]: the traveller wants to know now. False without an answer.
+  /// At every start and return, a few hundred bytes, but not twice within ten minutes. [asked]: the
+  /// traveller wants to know now. False without an answer.
   Future<bool> checkUpdate({bool asked = false}) async {
-    if (!asked && (liveMode == LiveMode.timetable || now() - store.updateChecked < 86400)) return true;
+    if (!asked && (liveMode == LiveMode.timetable || now() - store.updateChecked < 600)) return true;
     if (!await updates.check() || _gone) return false;
     store.updateChecked = now();
     _keep();
@@ -447,7 +450,7 @@ class AppModel extends ChangeNotifier {
     final own = places.isEmpty
         ? const <List<Departure>>[]
         : await engine.ask(_boards(places, t, (rows ?? look.rows) + 5));
-    if (!region.isFresh(t) && liveMode == LiveMode.full) {
+    if (!region.isFresh(t) && liveMode != LiveMode.timetable) {
       await Future.wait([
         for (final p in places.take(ask))
           if (t - (_calls[p]?.$1 ?? 0) >= 60)
@@ -941,6 +944,13 @@ class AppModel extends ChangeNotifier {
     if (book != null) _bookFile.write(book, anew: true);
     _follow(f, book);
     store.followed = f;
+    // What was planned and is followed already does not wait any longer.
+    bool same(Followed x) => x.journey.departure == journey.departure;
+    for (final x in store.later.where(same)) {
+      _bookFile.later(x).drop();
+    }
+    store.later = [...store.later.where((x) => !same(x))];
+    ahead = [...ahead.where((d) => d.later == null || !same(d.later!))];
     _keep();
     await service.start();
     await _tick();
@@ -1054,6 +1064,9 @@ class AppModel extends ChangeNotifier {
     _keep();
     await replan();
   }
+
+  /// The trips of a journey for later that the timetable of the phone does not have.
+  TripBook? bookOf(Followed f) => f.isFar ? _bookFile.later(f).read() : null;
 
   Future<void> dropLater(Followed f) async {
     _bookFile.later(f).drop();

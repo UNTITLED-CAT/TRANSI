@@ -309,10 +309,10 @@ void main() {
     expect(mine.rows, hasLength(4));
 
     // Without the delays of the region a few of them are asked for online, once a minute.
-    expect(asked, hasLength(inInclusiveRange(1, 3)));
+    expect(asked, hasLength(inInclusiveRange(1, 6)));
     await tester.pump(const Duration(seconds: 12));
     await p.settle();
-    expect(asked, hasLength(lessThanOrEqualTo(6)));
+    expect(asked, hasLength(lessThanOrEqualTo(12)));
     expect({for (final a in asked) a.split('&time').first}, hasLength(asked.length));
 
     // A touch opens the station.
