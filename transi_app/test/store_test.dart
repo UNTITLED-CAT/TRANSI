@@ -41,7 +41,6 @@ void main() {
       ..notices = const NoticeSettings(leaveAhead: 600, off: {NoticeKind.faster})
       ..camera = (49.01, 8.4, 15.5)
       ..stations = const [b, a]
-      ..hidden = {MapLayer.unsure}
       ..hiddenModes = {Mode.bus, ...ModeGroup.city.modes}
       ..ticketOnly = true
       ..save();
@@ -63,7 +62,6 @@ void main() {
     expect(s.camera, (49.01, 8.4, 15.5));
     expect(s.isNew, isFalse);
     expect(s.stations, const [b, a]);
-    expect(s.hidden, {MapLayer.unsure});
     expect(s.hiddenModes, {Mode.bus, Mode.tram, Mode.subway, Mode.suburban});
     expect(s.ticketOnly, isTrue);
     // As 0.16.4 wrote it.
@@ -76,7 +74,6 @@ void main() {
       };
     file.writeAsStringSync(jsonEncode(old));
     final before = Store(file)..load();
-    expect(before.hidden, {MapLayer.streets});
     expect(before.hiddenModes, {Mode.bus});
     expect(before.filters.without, ModeGroup.city.modes);
     expect(before.filters.maxWalk, Filters.anyWalk);
