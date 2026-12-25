@@ -16,9 +16,8 @@ class MapPanel extends StatelessWidget {
 
   static const _field = 52.0, _chip = 44.0;
 
-  /// The handle, the field and the first row of the stations.
-  static double heightOf(BuildContext context) =>
-      26 + _field + 14 + (ModelScope.of(context).store.stations.isEmpty ? 0 : _chip + 10);
+  /// The handle and the field. The stations come into sight when the panel is pulled up.
+  static const height = 26 + _field + 14;
 
   Future<void> _find(BuildContext context) async {
     final shell = Shell.of(context);

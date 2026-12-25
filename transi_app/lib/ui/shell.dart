@@ -201,6 +201,9 @@ class Shell extends StatefulWidget {
   /// The three heights of the panel. The lowest one is as high as what has to be read there.
   static const line = .2, half = .6, full = .95;
 
+  /// What the panel is pulled up by.
+  static const handle = ValueKey('handle');
+
   /// Room for the button of a panel at the bottom, with up to two lines in it.
   static double footerOf(BuildContext context) => 24 + math.max(48, MediaQuery.textScalerOf(context).scale(41));
 
@@ -423,8 +426,8 @@ class ShellState extends State<Shell> {
   void _keep() {
     if (_section == Section.map) _tripSeen = true;
     _top
-      // The lowest height may be another one next time.
-      ..height = _extent.value <= _line + .01 ? null : _extent.value
+      // The lowest height may be another one next time, and the map starts with its stations out of sight.
+      ..height = _top.view is MapView || _isLow ? null : _extent.value
       ..scroll = _scroll?.hasClients ?? false ? _scroll!.offset : 0
       ..camera = _map.camera;
   }
@@ -437,6 +440,12 @@ class ShellState extends State<Shell> {
     if (e.camera case final c?) _map.move(c.center, c.zoom);
     _aim(e);
   }
+
+  /// The panel is as low as it goes.
+  bool get _isLow => _extent.value <= _line + .01;
+
+  /// A touch of the handle does what pulling it does.
+  void _toggle() => _settle(_isLow ? Shell.half : _line, 0);
 
   double _heightOf(View view) => view.height == Shell.line ? _line : view.height;
 
@@ -607,16 +616,16 @@ class ShellState extends State<Shell> {
   Widget _body(BuildContext context, double height) {
     final m = ModelScope.of(context), top = _top, safe = MediaQuery.paddingOf(context).top;
     final bar = _bar(context), barHeight = _barHeight(context, bar);
-    // The lowest height depends on the letters and on the bar.
-    final line = ((MapPanel.heightOf(context) + barHeight) / height).clamp(.1, .5);
+    // The lowest height depends on the bar.
+    final line = ((MapPanel.height + barHeight) / height).clamp(.1, .5);
     if ((line - _line).abs() > .001) {
-      final low = top.view is MapView && _extent.value <= _line + .01;
+      final low = top.view is MapView && _isLow, starts = !_sheet.isAttached;
       _line = line;
       if (low) {
         _settle(line, 0);
-        // The panel says nothing by itself when it only starts higher.
+        // The panel says nothing by itself when it only starts at another height.
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _extent.value < line) _extent.value = line;
+          if (mounted && (starts || _extent.value < line)) _extent.value = line;
         });
       }
     }
@@ -760,12 +769,21 @@ class ShellState extends State<Shell> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(top: 10, bottom: 12),
-                  decoration: BoxDecoration(color: const Color(0xFFC3CFD1), borderRadius: BorderRadius.circular(2)),
+              Semantics(
+                button: true,
+                label: 'Развернуть или свернуть панель',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _toggle,
+                  child: Center(
+                    child: Container(
+                      key: Shell.handle,
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(top: 10, bottom: 12),
+                      decoration: BoxDecoration(color: const Color(0xFFC3CFD1), borderRadius: BorderRadius.circular(2)),
+                    ),
+                  ),
                 ),
               ),
               // The views below stay as they were, so that the way back changes nothing.
