@@ -113,6 +113,12 @@ class _StationPanelState extends State<StationPanel> {
                 ],
               ),
             ),
+            if (!place.isPoint)
+              IconButton(
+                tooltip: 'Своё название',
+                icon: const Icon(Icons.edit_outlined, color: Hue.accent),
+                onPressed: () => unawaited(nameIt(context, place)),
+              ),
             IconButton(
               tooltip: starred ? 'Убрать из избранного' : 'Добавить в избранное',
               icon: Icon(starred ? Icons.star : Icons.star_border, color: Hue.accent),
@@ -120,12 +126,7 @@ class _StationPanelState extends State<StationPanel> {
                 m.toggleStar(place);
                 final messages = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
                 if (starred) return;
-                messages.showSnackBar(
-                  SnackBar(
-                    content: const Text('Теперь в избранном'),
-                    action: SnackBarAction(label: 'Подписать', onPressed: () => unawaited(nameIt(this.context, place))),
-                  ),
-                );
+                messages.showSnackBar(const SnackBar(content: Text('Теперь в избранном')));
               },
             ),
           ],

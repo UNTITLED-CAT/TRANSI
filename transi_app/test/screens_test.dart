@@ -297,12 +297,12 @@ void main() {
     // The Deutschlandticket is on from the start: no ICE.
     expect(find.descendant(of: find.byType(WayCard), matching: find.textContaining('ICE')), findsNothing);
     double y(String t) => tester.getTopLeft(find.text(t)).dy;
-    expect(y('Hbf'), lessThan(y('Stuttgart Hbf')));
+    expect(y('Karlsruhe Hbf'), lessThan(y('Stuttgart Hbf')));
     await s.tap(find.byTooltip('Поменять местами'));
-    expect(y('Stuttgart Hbf'), lessThan(y('Hbf')));
+    expect(y('Stuttgart Hbf'), lessThan(y('Karlsruhe Hbf')));
     expect(find.byType(WayCard), findsAtLeastNWidgets(1));
     // From a place to itself there is nothing to look for, not even a ride away and back.
-    await s.tap(find.text('Hbf').last);
+    await s.tap(find.text('Karlsruhe Hbf').last);
     await tester.enterText(find.byType(TextField), 'Stuttgart Hbf');
     await s.settle();
     await s.tap(find.byType(ListTile).first);
@@ -326,8 +326,9 @@ void main() {
       expect(find.byType(AgePill), findsNothing);
     }
 
+    // It opens with the map above it.
     await s.section('Маршрут');
-    expect(find.byTooltip('Слои карты'), findsNothing);
+    expect(top(handle), inInclusiveRange(menu * .25, menu * .55));
     await s.tap(handle);
     folded(find.text('Мои поездки'));
     await s.shot('07-ways-folded');
@@ -381,12 +382,14 @@ void main() {
     await s.tap('Stuttgart Hbf');
     await s.tap(find.byType(WayCard).at(1));
     final title = tester.widget<Text>(find.textContaining('На месте в').first).data!;
+    final seen = map(tester).camera;
 
+    // The map stays where it is, whatever stands over it.
     await s.section('Карта');
     expect(find.byType(StationPanel), findsOneWidget);
     expect(line('2'), findsOneWidget); // the choice of the line is still there
-    expect(map(tester).camera.center.latitude, closeTo(48.9990, .0005));
-    expect(map(tester).camera.zoom, 16);
+    expect(map(tester).camera.center, seen.center);
+    expect(map(tester).camera.zoom, seen.zoom);
 
     await s.section('Маршрут');
     expect(find.byType(JourneyPanel), findsOneWidget);
@@ -397,6 +400,51 @@ void main() {
     await s.section('Карта');
     await s.section('Карта');
     expect(find.text('Найти станцию'), findsOneWidget);
+    await s.close();
+  });
+
+  testWidgets('a station is named without a star, and found by both names', (tester) async {
+    final s = await Phone.open(tester, evening, prepare: (s) => s.stations = [ebert]);
+    await s.tap(star);
+    await s.tap(find.byTooltip('Убрать из избранного'));
+    await s.tap(find.byTooltip('Своё название'));
+    await tester.enterText(find.byType(TextField), 'Дача');
+    await s.tap('Готово');
+    expect(s.model.titleOf(ebert), 'Дача');
+    expect(s.model.isStarred(ebert), isFalse);
+    final original = s.model.store.names.single.name;
+
+    await s.section('Маршрут');
+    await s.tap('Куда?');
+    for (final typed in ['дач', original]) {
+      await tester.enterText(find.byType(TextField), typed);
+      await s.settle();
+      expect(find.widgetWithText(ListTile, 'Дача'), findsOneWidget);
+    }
+    await s.tap(find.widgetWithText(ListTile, 'Дача'));
+    expect(find.text('Дача'), findsOneWidget);
+
+    // A star takes the name along, and leaves it when it goes.
+    s.model.toggleStar(ebert);
+    expect(s.model.store.stations.single.label, 'Дача');
+    expect(s.model.store.names, isEmpty);
+    s.model.toggleStar(ebert);
+    expect(s.model.titleOf(ebert), 'Дача');
+    await s.close();
+  });
+
+  testWidgets('ways: the calendar beside the filters sets the time', (tester) async {
+    final s = await Phone.open(tester, evening);
+    await s.section('Маршрут');
+    await s.tap('Stuttgart Hbf');
+    expect(find.byIcon(Icons.extension_outlined), findsNothing);
+    await s.tap(find.byTooltip('Дата и время'));
+    await s.tap('Прибытие');
+    await s.tap('Показать варианты');
+    expect(find.textContaining(RegExp(r'^к \d\d:\d\d$')), findsOneWidget);
+    await s.tap(find.byTooltip('Дата и время'));
+    await s.tap('Ехать сейчас');
+    expect(find.textContaining(RegExp(r'^к \d\d:\d\d$')), findsNothing);
     await s.close();
   });
 

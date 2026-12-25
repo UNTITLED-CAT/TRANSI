@@ -95,9 +95,12 @@ class _PickerPageState extends State<PickerPage> {
       ...m.store.recent,
       for (final t in m.store.trips) ...[t.from, t.to],
     }.where((p) => !m.isStarred(p));
-    // The traveller's own names count while typing too.
-    final letters = _text.text.trim().toLowerCase();
-    final stars = m.store.stations.where((p) => !typed || m.titleOf(p).toLowerCase().startsWith(letters));
+    // The traveller's own names count while typing too: any word of them, spelt roughly.
+    final asked = fold(_text.text);
+    bool meant(PlaceRef p) => asked.isNotEmpty && ' ${fold(m.labelOf(p) ?? p.name)}'.contains(' $asked');
+    final own = typed ? m.namedPlaces.where(meant).toList() : const <PlaceRef>[];
+    bool isOwn(Place p) => own.any((o) => m.named(o) == m.named(PlaceRef.of(p)));
+    final found = [..._found.where((p) => !isOwn(p))];
     return Scaffold(
       appBar: AppBar(
         title: Padding(
@@ -112,7 +115,14 @@ class _PickerPageState extends State<PickerPage> {
               unawaited(_search(t));
             },
             onSubmitted: (_) {
-              if (_found.isNotEmpty) {
+              final m = ModelScope.read(context), asked = fold(_text.text);
+              // A name of the traveller's own comes first, as on the screen.
+              final own = asked.isEmpty
+                  ? null
+                  : m.namedPlaces.where((p) => ' ${fold(m.labelOf(p) ?? p.name)}'.contains(' $asked')).firstOrNull;
+              if (own != null) {
+                _choose(own);
+              } else if (_found.isNotEmpty) {
                 _choose(PlaceRef.of(_found.first));
               } else if (_far case [final first, ...]) {
                 _choose(first);
@@ -138,9 +148,7 @@ class _PickerPageState extends State<PickerPage> {
       ),
       body: ListView(
         children: [
-          if (typed)
-            for (final p in stars)
-              if (p.label != null || p.isPoint) _star(m, p),
+          for (final p in own) _star(m, p),
           if (!typed) ...[
             if (widget.here)
               ListTile(
@@ -150,37 +158,41 @@ class _PickerPageState extends State<PickerPage> {
                 title: const Text('Моё место'),
                 onTap: _locating ? null : _here,
               ),
-            for (final p in stars) _star(m, p),
+            for (final p in m.store.stations) _star(m, p),
             for (final p in known)
               ListTile(
                 leading: const Icon(Icons.history, color: Hue.soft),
-                title: Text(p.name),
+                title: Text(m.labelOf(p) ?? p.name),
                 onTap: () => _choose(p),
               ),
-          ] else if (_found.isEmpty)
+          ] else if (_found.isEmpty && own.isEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: Text('В регионе «${m.info.name}» такой остановки нет.'),
             ),
-          for (final (i, p) in _found.indexed) ...[
+          for (final (i, p) in found.indexed) ...[
             // What is below that is seldom meant.
             if (i == 5) ..._beyond(m),
             ListTile(
-              title: Text(p.name),
-              subtitle: Text(_about(m, p), style: Theme.of(context).textTheme.bodySmall),
+              title: Text(m.labelOf(PlaceRef.of(p)) ?? p.name),
+              subtitle: Text(
+                [if (m.labelOf(PlaceRef.of(p)) != null) p.name, _about(m, p)].join(', '),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
               onTap: () => _choose(PlaceRef.of(p)),
             ),
           ],
-          if (typed && _found.length <= 5) ..._beyond(m),
+          if (typed && found.length <= 5) ..._beyond(m),
         ],
       ),
     );
   }
 
+  /// A place with a star or with a name of the traveller's own.
   Widget _star(AppModel m, PlaceRef p) => ListTile(
-    leading: const Icon(Icons.star, color: Hue.accent),
-    title: Text(p.label ?? p.name),
-    subtitle: p.label == null ? null : Text(p.name, style: Theme.of(context).textTheme.bodySmall),
+    leading: Icon(m.isStarred(p) ? Icons.star : Icons.edit_outlined, color: Hue.accent),
+    title: Text(m.labelOf(p) ?? p.name),
+    subtitle: m.labelOf(p) == null || p.isPoint ? null : Text(p.name, style: Theme.of(context).textTheme.bodySmall),
     onTap: () => _choose(p),
   );
 

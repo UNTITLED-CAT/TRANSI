@@ -112,8 +112,12 @@ void main() {
   });
 
   test('a town that a name says twice is said once', () {
+    cityNames = ['Karlsruhe', 'KA'];
     expect(shortName('Pforzheim Zähringer Allee,Pforzheim'), 'Pforzheim Zähringer Allee');
     expect(shortName('Pforzheim Hbf'), 'Pforzheim Hbf');
+    expect(shortName('Karlsruhe Hbf'), 'Karlsruhe Hbf');
+    expect(shortName('Karlsruhe Hbf Vorplatz'), 'Karlsruhe Hbf Vorplatz');
+    expect(shortName('Karlsruhe Bahnhofstraße'), 'Bahnhofstraße');
     expect(shortName('Christophallee,Pforzheim'), 'Christophallee,Pforzheim');
   });
 }

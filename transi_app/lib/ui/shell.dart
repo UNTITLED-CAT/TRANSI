@@ -35,8 +35,11 @@ sealed class View {
   /// How much of the screen the panel takes when it opens.
   double get height => Shell.half;
 
-  /// The panel covers the map and has its own way back.
+  /// The panel covers the map.
   bool get full => height == Shell.full;
+
+  /// The panel has its own way back: the map shows none.
+  bool get ownBack => full;
 }
 
 /// The map itself, with a line to find a station.
@@ -99,23 +102,26 @@ class FarRunView extends View {
 }
 
 class WaysView extends View {
-  const WaysView(this.from, this.to, {this.time}) : keep = null;
+  const WaysView(this.from, this.to, {this.time, this.arrive = false}) : keep = null;
 
   /// The same panel, but what is chosen there is added to the trips.
-  const WaysView.add(Keep this.keep) : from = null, to = null, time = null;
+  const WaysView.add(Keep this.keep) : from = null, to = null, time = null, arrive = false;
 
   /// Without a start it is the present place, without a goal the panel asks for it.
   final PlaceRef? from, to;
 
   /// Null is now.
   final int? time;
+
+  /// [time] is the latest arrival.
+  final bool arrive;
   final Keep? keep;
 
   @override
-  double get height => Shell.full;
+  bool get ownBack => true;
 
   @override
-  Widget panel() => WaysPanel(from, to, time: time, keep: keep);
+  Widget panel() => WaysPanel(from, to, time: time, arrive: arrive, keep: keep);
 }
 
 /// A trip that the traveller puts together out of parts.
@@ -374,7 +380,8 @@ class ShellState extends State<Shell> {
   static const _twice = Duration(milliseconds: 2500);
   double? _leaving;
 
-  /// Shows another section as it was left. The present one again leads back to its start.
+  /// Shows another section as it was left, over the map where it is now. The present one again
+  /// leads back to its start.
   void go(Section section) {
     if (section != _section) {
       // The trips start with their list: the journey under way is a card in it.
@@ -384,13 +391,13 @@ class ShellState extends State<Shell> {
     }
     if (_views.length == 1) return _settle(null, 0);
     setState(() => _views.removeRange(1, _views.length));
-    _restore();
+    _restore(move: false);
   }
 
   void _switch(Section section, {required bool keep}) {
     if (keep) _keep();
     setState(() => _section = section);
-    _restore();
+    _restore(move: false);
     unawaited(_refresh());
   }
 
@@ -703,7 +710,8 @@ class ShellState extends State<Shell> {
                   Expanded(
                     child: Align(
                       alignment: Alignment.topLeft,
-                      child: top.view.full
+                      // A panel with a way back of its own has nothing to say up there.
+                      child: top.view.ownBack
                           ? null
                           : _views.length > 1
                           ? RoundButton(icon: Icons.arrow_back, label: 'Назад', onTap: back)

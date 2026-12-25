@@ -377,7 +377,7 @@ void main() {
       online: FakeTransitous(table, late: {for (final d in own) d.run: 240}).call,
       prepare: (s) => s.stations = [PlaceRef.of(hbf)],
     );
-    await p.tap(inside(MapPanel, find.text('Hbf')));
+    await p.tap(inside(MapPanel, find.text('Karlsruhe Hbf')));
     await p.shot('34-station-live');
     expect(inside(StationPanel, text('+4 мин')), findsAtLeastNWidgets(3));
     expect(inside(StationPanel, text('путь')), findsAtLeastNWidgets(5));

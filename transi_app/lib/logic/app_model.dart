@@ -823,12 +823,27 @@ class AppModel extends ChangeNotifier {
   /// What the traveller calls a place, or else its short name.
   String titleOf(PlaceRef p) => labelOf(p) ?? shortName(p.name);
 
-  String? labelOf(PlaceRef p) => _star(p)?.label;
+  String? labelOf(PlaceRef p) => (_star(p) ?? _ownName(p))?.label;
 
-  /// Gives a place with a star another name. An empty one takes it away again.
+  /// A stop without a star that the traveller has named.
+  PlaceRef? _ownName(PlaceRef p) => store.names.where((x) => x == p || named(x) == named(p)).firstOrNull;
+
+  /// The stops and places that the traveller has names for.
+  Iterable<PlaceRef> get namedPlaces => [...store.stations.where((p) => p.label != null || p.isPoint), ...store.names];
+
+  /// Gives a place another name, with a star or without. An empty one takes it away again.
   void callPlace(PlaceRef p, String label) {
     final old = _star(p);
-    if (old == null || old.isPoint && label.isEmpty) return;
+    if (old == null) {
+      if (p.isPoint) return;
+      store.names = [
+        for (final x in store.names)
+          if (named(x) != named(p)) x,
+        if (label.isNotEmpty) p.called(label),
+      ];
+      return _keep();
+    }
+    if (old.isPoint && label.isEmpty) return;
     final next = old.called(label);
     store
       ..stations = [for (final x in store.stations) identical(x, old) ? next : x]
@@ -841,13 +856,21 @@ class AppModel extends ChangeNotifier {
     _keep();
   }
 
+  /// The name of a stop stays with it, whether it has a star or not.
   void toggleStar(PlaceRef p) {
-    store.stations = isStarred(p)
-        ? [
-            for (final x in store.stations)
-              if (named(x) != named(p)) x,
-          ]
-        : [...store.stations, p];
+    final star = _star(p), name = labelOf(p);
+    store
+      ..stations = star != null
+          ? [
+              for (final x in store.stations)
+                if (named(x) != named(p)) x,
+            ]
+          : [...store.stations, name == null ? p : p.called(name)]
+      ..names = [
+        for (final x in store.names)
+          if (named(x) != named(p)) x,
+        if (star != null && !star.isPoint && name != null) star,
+      ];
     _keep();
   }
 

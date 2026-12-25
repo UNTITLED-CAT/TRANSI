@@ -76,10 +76,13 @@ String shortName(String full) {
   final name = full.replaceFirstMapped(RegExp(r'^(\S+) (.+?), ?\1$'), (m) => '${m[1]} ${m[2]}');
   for (final (before, after) in [?_city, ?_beyond]) {
     final s = name.replaceFirst(before, '').replaceFirst(after, '');
-    if (s != name && s.isNotEmpty) return s;
+    // "Hbf" alone says too little: a station keeps the name of its town.
+    if (s != name && s.isNotEmpty) return _station.hasMatch(s) ? name : s;
   }
   return name;
 }
+
+final _station = RegExp(r'^(Hbf|Hauptbahnhof|Hauptbf|Bahnhof|Bf)(?![A-Za-zÄÖÜäöüß])');
 
 /// Learns from the stops of a town beyond the region how their names carry it: "Berlin, Frobenstr."
 /// and "Alexanderstr. (Berlin)".

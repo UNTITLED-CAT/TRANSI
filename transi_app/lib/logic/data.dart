@@ -300,6 +300,9 @@ class Store {
 
   /// Places with a star: stops, and points on the map that have a name.
   List<PlaceRef> stations = [];
+
+  /// Stops without a star that the traveller has given a name of their own.
+  List<PlaceRef> names = [];
   Filters filters = const Filters();
   Followed? followed;
 
@@ -372,6 +375,9 @@ class Store {
       stations = [
         for (final p in j['stations'] as List<dynamic>? ?? const []) PlaceRef.fromJson(p as Map<String, dynamic>),
       ];
+      names = [
+        for (final p in j['names'] as List<dynamic>? ?? const []) PlaceRef.fromJson(p as Map<String, dynamic>),
+      ];
       hidden = {for (final n in j['hidden'] as List<dynamic>? ?? const []) ?MapLayer.values.asNameMap()[n]};
     } on Object {
       // A damaged file must not keep the app from starting.
@@ -421,6 +427,7 @@ class Store {
           'mapBoards': mapBoards,
           if (tripBar != TripBarMode.never) 'savedTripBar': tripBar.name,
           'stations': [for (final p in stations) p.toJson()],
+          if (names.isNotEmpty) 'names': [for (final p in names) p.toJson()],
           'hidden': [for (final l in hidden) l.name],
         }),
         flush: true,

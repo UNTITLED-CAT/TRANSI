@@ -17,6 +17,7 @@ import '../picker_page.dart';
 import '../plan_sheet.dart';
 import '../shell.dart';
 import '../theme.dart';
+import '../time_sheet.dart';
 import '../way_card.dart';
 
 /// What becomes of the places that are chosen, when a trip is added to the list.
@@ -25,13 +26,16 @@ enum Keep { trip, plan }
 /// The ways from one place to another, on one scale of time. Without a goal it offers the
 /// usual ones.
 class WaysPanel extends StatefulWidget {
-  const WaysPanel(this.from, this.to, {this.time, this.keep, super.key});
+  const WaysPanel(this.from, this.to, {this.time, this.arrive = false, this.keep, super.key});
 
   /// Null stands for the present place, and for a goal that is not chosen yet.
   final PlaceRef? from, to;
 
   /// The start of the search. Null is now.
   final int? time;
+
+  /// [time] is the latest arrival.
+  final bool arrive;
 
   /// The panel was opened to add a trip.
   final Keep? keep;
@@ -42,6 +46,10 @@ class WaysPanel extends StatefulWidget {
 
 class _WaysPanelState extends State<WaysPanel> {
   late PlaceRef? _from = widget.from, _to = widget.to;
+
+  /// What the calendar chose. Null is now.
+  late int? _time = widget.time;
+  late bool _arrive = widget.arrive;
 
   /// The phone did not say where it is.
   bool _lost = false;
@@ -77,7 +85,7 @@ class _WaysPanelState extends State<WaysPanel> {
     _seen = seen;
     // Under another panel it can wait.
     if (!seen) return;
-    final old = back && widget.time == null && _query != null && now() - _query!.time > 300;
+    final old = back && _time == null && _query != null && now() - _query!.time > 300;
     // Delays of the region say nothing about ways beyond it.
     final delays = _liveOf != m.region.time && _far.isEmpty && !_silent;
     if (_with != m.filters || delays || old) {
@@ -129,7 +137,7 @@ class _WaysPanelState extends State<WaysPanel> {
     if (from == null) return setState(() => _lost = true);
     // The search would find a ride away and back.
     if (_isSame(m)) return setState(() => _ways = const []);
-    final q = _query = Query(from, to, widget.time ?? now(), m.filters);
+    final q = _query = Query(from, to, _time ?? now(), m.filters, arrive: _arrive);
     final ways = await _look(q);
     if (stale()) return;
     setState(() {
@@ -139,8 +147,8 @@ class _WaysPanelState extends State<WaysPanel> {
       _free = null;
     });
     if (ways == null || !m.isInside(from, to)) return;
-    // What the filters cost.
-    if (stale() || q.filters.count == 0) return;
+    // What the filters cost. With a time of arrival the soonest way says nothing about that.
+    if (stale() || q.filters.count == 0 || q.arrive) return;
     final free = await m.search(q.copyWith(filters: q.filters.cleared()));
     if (stale() || free.isEmpty) return;
     int soonest(List<Journey> all) => all.fold(1 << 40, (a, w) => w.arrival < a ? w.arrival : a);
@@ -196,10 +204,24 @@ class _WaysPanelState extends State<WaysPanel> {
     _change(() => _from = p == ModelScope.read(context).here ? null : p);
   }
 
+  Future<void> _pickTime() async {
+    final chosen = await showModalBottomSheet<(int?, bool)>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => TimeSheet(_time ?? now(), _arrive),
+    );
+    if (chosen == null || !mounted) return;
+    _change(() {
+      _time = chosen.$1;
+      _arrive = chosen.$1 != null && chosen.$2;
+    });
+  }
+
   /// The start of the section stays as it is; the ways come on top of it.
   void _goTo(PlaceRef? from, PlaceRef to) {
     final shell = Shell.of(context);
-    if (shell.isRoot(context)) return shell.push(WaysView(from, to, time: widget.time));
+    if (shell.isRoot(context)) return shell.push(WaysView(from, to, time: _time, arrive: _arrive));
     _change(() {
       _from = from;
       _to = to;
@@ -215,7 +237,7 @@ class _WaysPanelState extends State<WaysPanel> {
     if (stop == null || !mounted) return;
     final from = _from ?? ModelScope.read(context).here ?? await shell.here();
     if (from == null || !mounted) return;
-    shell.push(ChainView(Draft([from, stop, to], time: widget.time)));
+    shell.push(ChainView(Draft([from, stop, to], time: _time, arrive: _arrive)));
   }
 
   Future<void> _swap() async {
@@ -294,15 +316,12 @@ class _WaysPanelState extends State<WaysPanel> {
                         ? _keepButton(m, keep, trip, saved: saved)
                         : Align(
                             alignment: Alignment.centerLeft,
-                            child: TextButton.icon(
-                              onPressed: _construct,
-                              icon: const Icon(Icons.extension_outlined, size: 20),
-                              label: const Text('Конструктор'),
-                            ),
+                            child: TextButton(onPressed: _construct, child: const Text('Конструктор')),
                           ),
                   ),
                   const SizedBox(width: 8),
-                  const FilterButton(),
+                  // A trip that is added has no time of its own: there the filters stand alone.
+                  if (keep != null) const FilterButton() else _TimeAndFilters(_time, _arrive, onTime: _pickTime),
                 ],
               ),
               const SizedBox(height: 10),
@@ -406,7 +425,7 @@ class _WaysPanelState extends State<WaysPanel> {
       ],
       if (recent.isNotEmpty) ...[
         Text('Недавние места', style: title),
-        for (final p in recent) row(Icons.history, shortName(p.name), null, () => _goTo(_from, p)),
+        for (final p in recent) row(Icons.history, m.titleOf(p), null, () => _goTo(_from, p)),
         const SizedBox(height: 14),
       ],
       // They are on the list already.
@@ -603,6 +622,57 @@ class _FromTo extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// The time of the trip and the filters, in one pill. A chosen time stands beside the calendar:
+/// without it the list would pass for the ways from now.
+class _TimeAndFilters extends StatelessWidget {
+  const _TimeAndFilters(this.time, this.arrive, {required this.onTime});
+
+  final int? time;
+  final bool arrive;
+  final VoidCallback onTime;
+
+  @override
+  Widget build(BuildContext context) {
+    String? chosen;
+    if (time case final t?) {
+      final day = dayText(t, now());
+      chosen = [if (arrive) 'к', if (day != 'сегодня') day, clock(t)].join(' ');
+    }
+    return Material(
+      color: const Color(0xFFEDF2F2),
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (chosen == null)
+            IconButton(
+              tooltip: 'Дата и время',
+              icon: const Icon(Icons.calendar_today_outlined, color: Hue.accent, size: 21),
+              onPressed: onTime,
+            )
+          else
+            Tooltip(
+              message: 'Дата и время',
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  backgroundColor: Hue.tint,
+                  minimumSize: const Size(48, 48),
+                  shape: const RoundedRectangleBorder(),
+                ),
+                onPressed: onTime,
+                icon: const Icon(Icons.calendar_today_outlined, size: 19),
+                label: Text(chosen),
+              ),
+            ),
+          const SizedBox(height: 22, child: VerticalDivider(width: 1, color: Color(0xFFCBD7D9))),
+          const FilterButton(),
+        ],
+      ),
+    );
+  }
 }
 
 /// What the filters cost: the way that they hide.
