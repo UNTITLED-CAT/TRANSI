@@ -102,6 +102,9 @@ class AppModel extends ChangeNotifier {
   /// True on Wi-Fi and the like, where a few megabytes do not matter.
   bool wifi = false;
 
+  /// Whether the phone has any network at all.
+  bool connected = true;
+
   /// How much may be fetched by itself in the present network.
   LiveMode get liveMode => store.live.mode(wifi: wifi);
   PlaceRef? here;
@@ -161,6 +164,7 @@ class AppModel extends ChangeNotifier {
     _networkKnown = true;
     _usage.note(wifi: wifi);
     wifi = Online.isWifi(now);
+    connected = now.any((r) => r != ConnectivityResult.none);
     _applyMode(first ? null : before);
     notifyListeners();
   }

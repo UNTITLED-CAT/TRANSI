@@ -2,9 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:transit_core/transit_core.dart';
 
 import '../logic/app_model.dart';
-import '../logic/clock.dart';
 import '../logic/words.dart';
-import 'live_sheet.dart';
 import 'theme.dart';
 
 /// Hands the model down to every screen and rebuilds them when it changes.
@@ -237,23 +235,6 @@ class Segments<T> extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// Says how old the delays are, and leads to what is fetched and when.
-class DataAge extends StatelessWidget {
-  const DataAge({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final m = ModelScope.of(context), fresh = m.region.isFresh(now());
-    return Center(
-      child: TextButton.icon(
-        onPressed: () => LiveSheet.open(context),
-        icon: Icon(fresh ? Icons.sensors : Icons.schedule, size: 17),
-        label: Text(liveLine(m), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400)),
-      ),
-    );
-  }
 }
 
 /// What to do next, readable at a glance: the deed in large letters and the time left.

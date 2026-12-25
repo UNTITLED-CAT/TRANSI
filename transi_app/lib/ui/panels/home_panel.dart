@@ -13,7 +13,7 @@ import '../settings_page.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../update_sheet.dart';
-import 'ways_panel.dart' show chainText, openChain;
+import 'ways_panel.dart' show Keep, chainText, openChain;
 
 /// The trips that are made often, with the time to set out, and the stations with a star.
 class HomePanel extends StatelessWidget {
@@ -48,10 +48,10 @@ class HomePanel extends StatelessWidget {
         Row(
           children: [
             Expanded(child: Text('Маршруты', style: title)),
-            TextButton.icon(
-              onPressed: () => _addTrip(context),
-              icon: const Icon(Icons.add, size: 19),
-              label: const Text('Добавить'),
+            IconButton(
+              tooltip: 'Добавить маршрут',
+              icon: const Icon(Icons.add, color: Hue.accent),
+              onPressed: () => shell.push(const WaysView.add(Keep.trip)),
             ),
           ],
         ),
@@ -65,10 +65,10 @@ class HomePanel extends StatelessWidget {
         Row(
           children: [
             Expanded(child: Text('Запланированные', style: title)),
-            TextButton.icon(
-              onPressed: () => _addPlan(context),
-              icon: const Icon(Icons.add, size: 19),
-              label: const Text('Добавить'),
+            IconButton(
+              tooltip: 'Добавить поездку по дням',
+              icon: const Icon(Icons.add, color: Hue.accent),
+              onPressed: () => shell.push(const WaysView.add(Keep.plan)),
             ),
           ],
         ),
@@ -100,10 +100,10 @@ class HomePanel extends StatelessWidget {
         Row(
           children: [
             Expanded(child: Text('Места', style: title)),
-            TextButton.icon(
+            IconButton(
+              tooltip: 'Добавить место',
+              icon: const Icon(Icons.add, color: Hue.accent),
               onPressed: () => _add(context),
-              icon: const Icon(Icons.add, size: 19),
-              label: const Text('Добавить'),
             ),
           ],
         ),
@@ -150,27 +150,6 @@ Future<void> _add(BuildContext context) async {
   // A point is nothing without a name.
   final name = await askName(context, 'Как назвать это место?', '');
   if (name != null && name.isNotEmpty) m.toggleStar(PlaceRef.point(name, p.lat, p.lon));
-}
-
-Future<void> _addTrip(BuildContext context) async {
-  final from = await open<PlaceRef>(context, const PickerPage(hint: 'Откуда', here: false));
-  if (from == null || !context.mounted) return;
-  final to = await open<PlaceRef>(context, const PickerPage(hint: 'Куда', here: false));
-  if (to == null || !context.mounted) return;
-  final m = ModelScope.read(context), trip = SavedTrip(from, to);
-  if (m.named(from) == m.named(to)) return Shell.of(context).say('Это одно и то же место');
-  if (m.isSaved(trip)) return Shell.of(context).say('Этот маршрут уже есть');
-  m.toggleSaved(trip);
-}
-
-Future<void> _addPlan(BuildContext context) async {
-  final from = await open<PlaceRef>(context, const PickerPage(hint: 'Откуда'));
-  if (from == null || !context.mounted) return;
-  final to = await open<PlaceRef>(context, const PickerPage(hint: 'Куда'));
-  if (to == null || !context.mounted) return;
-  // "My place" is somewhere else tomorrow.
-  PlaceRef fixed(PlaceRef p) => p == ModelScope.read(context).here ? PlaceRef.point('Место на карте', p.lat, p.lon) : p;
-  await PlanSheet.open(context, Plan(now(), fixed(from), fixed(to), 8 * 60, const {1, 2, 3, 4, 5}, arrive: true));
 }
 
 /// A trip of every week, with its next day.

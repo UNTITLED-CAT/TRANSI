@@ -150,7 +150,7 @@ void main() {
     await name('Работа');
     expect(s.model.titleOf(const PlaceRef('Karlsruhe Europaplatz', 49.00991, 8.39431)), 'Работа');
 
-    await s.tap(find.text('Добавить').last);
+    await s.tap(find.byTooltip('Добавить место'));
     await s.tap('Моё место');
     await name('Дом');
     await s.see(find.text('Дом'));

@@ -8,25 +8,33 @@ import '../../logic/chain.dart';
 import '../../logic/clock.dart';
 import '../../logic/data.dart';
 import '../../logic/engine.dart';
+import '../../logic/plans.dart';
 import '../../logic/words.dart';
 import '../about_page.dart';
 import '../filters_page.dart';
 import '../parts.dart';
 import '../picker_page.dart';
+import '../plan_sheet.dart';
 import '../shell.dart';
 import '../theme.dart';
-import '../time_sheet.dart';
 import '../way_card.dart';
+
+/// What becomes of the places that are chosen, when a trip is added to the list.
+enum Keep { trip, plan }
 
 /// The ways from one place to another, on one scale of time. Without a goal it offers the
 /// usual ones.
 class WaysPanel extends StatefulWidget {
-  const WaysPanel(this.from, this.to, {this.time, this.arrive = false, super.key});
+  const WaysPanel(this.from, this.to, {this.time, this.keep, super.key});
 
   /// Null stands for the present place, and for a goal that is not chosen yet.
   final PlaceRef? from, to;
+
+  /// The start of the search. Null is now.
   final int? time;
-  final bool arrive;
+
+  /// The panel was opened to add a trip.
+  final Keep? keep;
 
   @override
   State<WaysPanel> createState() => _WaysPanelState();
@@ -38,10 +46,10 @@ class _WaysPanelState extends State<WaysPanel> {
   /// The phone did not say where it is.
   bool _lost = false;
 
-  /// Null is now.
-  late int? _time = widget.time;
-  late bool _arrive = widget.arrive;
   List<Journey>? _ways;
+
+  /// What stays in sight when the panel is pulled down.
+  final _head = GlobalKey();
 
   /// What was found online, by its way: there the region on the phone does not reach.
   final _far = Map<Journey, OnlineJourney>.identity();
@@ -69,7 +77,7 @@ class _WaysPanelState extends State<WaysPanel> {
     _seen = seen;
     // Under another panel it can wait.
     if (!seen) return;
-    final old = back && _time == null && _query != null && now() - _query!.time > 300;
+    final old = back && widget.time == null && _query != null && now() - _query!.time > 300;
     // Delays of the region say nothing about ways beyond it.
     final delays = _liveOf != m.region.time && _far.isEmpty && !_silent;
     if (_with != m.filters || delays || old) {
@@ -119,7 +127,9 @@ class _WaysPanelState extends State<WaysPanel> {
     final from = _from ?? m.here ?? await m.locateMe();
     if (stale()) return;
     if (from == null) return setState(() => _lost = true);
-    final q = _query = Query(from, to, _time ?? now(), m.filters, arrive: _arrive);
+    // The search would find a ride away and back.
+    if (_isSame(m)) return setState(() => _ways = const []);
+    final q = _query = Query(from, to, widget.time ?? now(), m.filters);
     final ways = await _look(q);
     if (stale()) return;
     setState(() {
@@ -130,7 +140,7 @@ class _WaysPanelState extends State<WaysPanel> {
     });
     if (ways == null || !m.isInside(from, to)) return;
     // What the filters cost.
-    if (stale() || _arrive || q.filters.count == 0) return;
+    if (stale() || q.filters.count == 0) return;
     final free = await m.search(q.copyWith(filters: q.filters.cleared()));
     if (stale() || free.isEmpty) return;
     int soonest(List<Journey> all) => all.fold(1 << 40, (a, w) => w.arrival < a ? w.arrival : a);
@@ -167,6 +177,8 @@ class _WaysPanelState extends State<WaysPanel> {
   }
 
   void _change(VoidCallback what) {
+    // A new question: the answer should be seen.
+    Shell.of(context).unfold(context);
     setState(() {
       what();
       _ways = null;
@@ -175,20 +187,6 @@ class _WaysPanelState extends State<WaysPanel> {
       _free = null;
     });
     unawaited(_search());
-  }
-
-  Future<void> _pickTime() async {
-    final chosen = await showModalBottomSheet<(int?, bool)>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (_) => TimeSheet(_time ?? now(), _arrive),
-    );
-    if (chosen == null || !mounted) return;
-    _change(() {
-      _time = chosen.$1;
-      _arrive = chosen.$1 != null && chosen.$2;
-    });
   }
 
   Future<void> _pick({required bool goal}) async {
@@ -201,7 +199,7 @@ class _WaysPanelState extends State<WaysPanel> {
   /// The start of the section stays as it is; the ways come on top of it.
   void _goTo(PlaceRef? from, PlaceRef to) {
     final shell = Shell.of(context);
-    if (shell.isRoot(context)) return shell.push(WaysView(from, to, time: _time, arrive: _arrive));
+    if (shell.isRoot(context)) return shell.push(WaysView(from, to, time: widget.time));
     _change(() {
       _from = from;
       _to = to;
@@ -209,13 +207,15 @@ class _WaysPanelState extends State<WaysPanel> {
   }
 
   /// With a stop on the way the trip has parts, and those have a panel of their own.
-  Future<void> _addStop() async {
+  Future<void> _construct() async {
     final shell = Shell.of(context);
+    final to = _to ?? await open<PlaceRef>(context, const PickerPage(hint: 'Куда: остановка'));
+    if (to == null || !mounted) return;
     final stop = await open<PlaceRef>(context, const PickerPage(hint: 'Остановка по пути', here: false));
     if (stop == null || !mounted) return;
     final from = _from ?? ModelScope.read(context).here ?? await shell.here();
     if (from == null || !mounted) return;
-    shell.push(ChainView(Draft([from, stop, _to!], time: _time, arrive: _arrive)));
+    shell.push(ChainView(Draft([from, stop, to], time: widget.time)));
   }
 
   Future<void> _swap() async {
@@ -231,83 +231,134 @@ class _WaysPanelState extends State<WaysPanel> {
   @override
   Widget build(BuildContext context) {
     final m = ModelScope.of(context), shell = Shell.of(context), root = shell.isRoot(context);
-    final t = _time, from = _from, to = _to;
-    final trip = _toKeep(m), saved = trip != null && m.isSaved(trip);
+    final from = _from, to = _to;
+    final keep = widget.keep, trip = _toKeep(m), saved = trip != null && m.isSaved(trip);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _head.currentContext != null) shell.foldAt(context, 26 + _head.currentContext!.size!.height);
+    });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Column(
+          key: _head,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!root)
-              IconButton(
-                tooltip: 'Назад',
-                icon: const Icon(Icons.arrow_back, color: Hue.accent),
-                onPressed: shell.back,
-              ),
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                  onPressed: _pickTime,
-                  icon: const Icon(Icons.schedule, size: 19),
-                  label: Text(
-                    t == null
-                        ? 'Сейчас, ${clock(now())}'
-                        : '${_arrive ? 'Прибыть к' : 'Отправление в'} ${clock(t)}, ${dayText(t, now())}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            // The start of the section has nothing to say up there.
+            if (!root) ...[
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Назад',
+                    icon: const Icon(Icons.arrow_back, color: Hue.accent),
+                    onPressed: shell.back,
                   ),
-                ),
+                  if (keep != null)
+                    Expanded(
+                      child: Text(
+                        keep == Keep.trip ? 'Новый маршрут' : 'Новая поездка по дням',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    )
+                  else ...[
+                    const Spacer(),
+                    if (to != null)
+                      IconButton(
+                        tooltip: saved ? 'Убрать из моих поездок' : 'Добавить в мои поездки',
+                        icon: Icon(saved ? Icons.star : Icons.star_border, color: Hue.accent),
+                        onPressed: trip == null
+                            ? null
+                            : () {
+                                m.toggleSaved(trip);
+                                // Which stop stands for the present place is not seen here.
+                                if (!saved) _sayStop(trip);
+                              },
+                      ),
+                  ],
+                ],
               ),
+              const SizedBox(height: 4),
+            ],
+            _FromTo(
+              from: from == null ? 'Моё место' : m.titleOf(from),
+              to: to == null ? null : m.titleOf(to),
+              onFrom: () => _pick(goal: false),
+              onTo: () => _pick(goal: true),
+              onSwap: to == null ? null : _swap,
             ),
-            if (to != null)
-              IconButton(
-                tooltip: saved ? 'Убрать из моих поездок' : 'Добавить в мои поездки',
-                icon: Icon(saved ? Icons.star : Icons.star_border, color: Hue.accent),
-                onPressed: trip == null
-                    ? null
-                    : () {
-                        m.toggleSaved(trip);
-                        // Which stop stands for the present place is not seen here.
-                        if (!saved && (trip.from != from || trip.to != to)) {
-                          shell.say('Сохранено: ${m.titleOf(trip.from)} – ${m.titleOf(trip.to)}');
-                        }
-                      },
+            const SizedBox(height: 10),
+            if (keep == null || to != null) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: keep != null
+                        ? _keepButton(m, keep, trip, saved: saved)
+                        : Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: _construct,
+                              icon: const Icon(Icons.extension_outlined, size: 20),
+                              label: const Text('Конструктор'),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 8),
+                  const FilterButton(),
+                ],
               ),
+              const SizedBox(height: 10),
+            ],
           ],
         ),
-        const SizedBox(height: 4),
-        _FromTo(
-          from: from == null ? 'Моё место' : m.titleOf(from),
-          to: to == null ? null : m.titleOf(to),
-          onFrom: () => _pick(goal: false),
-          onTo: () => _pick(goal: true),
-          onSwap: to == null ? null : _swap,
-        ),
-        if (to == null)
-          const SizedBox(height: 10)
-        else
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _addStop,
-              icon: const Icon(Icons.add, size: 19),
-              label: const Text('Остановка по пути'),
-            ),
-          ),
-        const FilterChips(),
-        const SizedBox(height: 10),
         if (to == null) ..._usual(m) else ..._found(m, shell),
       ],
     );
+  }
+
+  /// Which stop stands for the present place is not seen here.
+  void _sayStop(SavedTrip trip) {
+    if (trip.from == _from && trip.to == _to) return;
+    final m = ModelScope.read(context);
+    Shell.of(context).say('Сохранено: ${m.titleOf(trip.from)} – ${m.titleOf(trip.to)}');
+  }
+
+  /// Adds what is chosen above and leads back to the list.
+  Widget _keepButton(AppModel m, Keep keep, SavedTrip? trip, {required bool saved}) {
+    if (keep == Keep.plan) {
+      return FilledButton(onPressed: _isSame(m) ? null : _keepPlan, child: const Text('Выбрать дни и время'));
+    }
+    return FilledButton(
+      onPressed: trip == null || saved
+          ? null
+          : () {
+              m.toggleSaved(trip);
+              _sayStop(trip);
+              Shell.of(context).back();
+            },
+      child: Text(saved ? 'Уже в избранном' : 'Добавить в избранное'),
+    );
+  }
+
+  Future<void> _keepPlan() async {
+    final shell = Shell.of(context), m = ModelScope.read(context), to = _to!;
+    final from = _from ?? m.here ?? await shell.here();
+    if (from == null || !mounted) return;
+    // "My place" is somewhere else tomorrow.
+    PlaceRef fixed(PlaceRef p) => p == m.here ? PlaceRef.point('Место на карте', p.lat, p.lon) : p;
+    final plan = Plan(now(), fixed(from), fixed(to), 8 * 60, const {1, 2, 3, 4, 5}, arrive: true);
+    if (await PlanSheet.open(context, plan) == true && mounted) shell.back();
+  }
+
+  /// Start and goal are one place.
+  bool _isSame(AppModel m) {
+    final from = _from ?? m.here, to = _to;
+    return from != null && to != null && m.named(from) == m.named(to);
   }
 
   /// The trip that the star keeps. Where one just stands is not a place to keep: the stop where the
   /// ways begin or end takes its place. Null as long as no way is known.
   SavedTrip? _toKeep(AppModel m) {
     final from = _from, to = _to;
-    if (to == null) return null;
+    if (to == null || _isSame(m)) return null;
     final open = from == null || from == m.here, home = to == m.here;
     if (!open && !home) return SavedTrip(from, to);
     PlaceRef stop(Call c) => PlaceRef(c.name, c.lat, c.lon);
@@ -358,13 +409,14 @@ class _WaysPanelState extends State<WaysPanel> {
         for (final p in recent) row(Icons.history, shortName(p.name), null, () => _goTo(_from, p)),
         const SizedBox(height: 14),
       ],
-      if (m.store.trips.isNotEmpty) ...[
+      // They are on the list already.
+      if (widget.keep != Keep.trip && m.store.trips.isNotEmpty) ...[
         Text('Мои поездки', style: title),
         for (final t in m.tripsFromHere)
           row(Icons.star_border, m.titleOf(t.to), 'от ${m.titleOf(t.from)}', () => _goTo(t.from, t.to)),
         const SizedBox(height: 14),
       ],
-      if (m.store.chains.isNotEmpty) ...[
+      if (widget.keep == null && m.store.chains.isNotEmpty) ...[
         Text('Поездки по частям', style: title),
         for (final c in m.store.chains)
           row(Icons.linear_scale, shortName(c.places.last.name), chainText(c), () => unawaited(openChain(context, c))),
@@ -418,6 +470,8 @@ class _WaysPanelState extends State<WaysPanel> {
             ],
           ),
         )
+      else if (_isSame(m))
+        const Panel(child: Text('«Откуда» и «Куда» это одно и то же место. Выберите другую остановку.'))
       else if (ways.isEmpty)
         Panel(
           child: Text(
@@ -456,7 +510,7 @@ class _WaysPanelState extends State<WaysPanel> {
             ),
           ],
         ),
-      if (_far.isEmpty && !_silent) const DataAge(),
+      if (ways != null && ways.isNotEmpty) LegendButton(isLive: _far.isEmpty),
     ];
   }
 }

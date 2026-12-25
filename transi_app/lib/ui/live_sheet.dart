@@ -19,6 +19,23 @@ String liveLine(AppModel m) {
   };
 }
 
+/// How much is live, in one word with its sign, and what that means.
+({String word, IconData icon, String about}) liveSign(AppModel m) {
+  if (m.region.isFresh(now())) return (word: 'LIVE', icon: Icons.sensors, about: 'Опоздания учтены. ${liveLine(m)}');
+  if (m.liveMode == LiveMode.timetable || !m.connected) {
+    final why = m.connected ? 'Выбран режим «Только расписание»' : 'Нет интернета';
+    return (word: 'OFFLINE', icon: Icons.sensors_off, about: '$why, время без опозданий');
+  }
+  final why = m.liveMode == LiveMode.saving
+      ? 'Экономия трафика'
+      : (m.fetchingRegion ? 'Опоздания города загружаются' : 'Опоздания города не загрузились');
+  return (
+    word: 'HALF',
+    icon: Icons.schedule,
+    about: '$why. Здесь время по расписанию, опоздания видны в открытой станции или поездке',
+  );
+}
+
 /// What is fetched from the internet, over Wi-Fi and over mobile data.
 class LiveChoice extends StatelessWidget {
   const LiveChoice({this.titled = true, super.key});

@@ -41,7 +41,8 @@ class PlanSheet extends StatefulWidget {
 
   final Plan plan;
 
-  static Future<void> open(BuildContext context, Plan plan) => showModalBottomSheet<void>(
+  /// True when it was saved.
+  static Future<bool?> open(BuildContext context, Plan plan) => showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
@@ -123,7 +124,7 @@ class _PlanSheetState extends State<PlanSheet> {
                   : () {
                       // Another time is another trip: today may still count.
                       unawaited(m.setPlan(_plan.copyWith(isOn: true)));
-                      Navigator.pop(context);
+                      Navigator.pop(context, true);
                     },
               child: Text(isNew ? 'Повторять' : 'Сохранить'),
             ),

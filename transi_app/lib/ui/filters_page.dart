@@ -52,6 +52,22 @@ class FilterChips extends StatelessWidget {
   }
 }
 
+/// The way to all filters, in one sign. It is tinted while any of them is on.
+class FilterButton extends StatelessWidget {
+  const FilterButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final n = ModelScope.of(context).filters.count;
+    return IconButton(
+      tooltip: n == 0 ? 'Фильтры' : 'Фильтры: $n',
+      style: IconButton.styleFrom(backgroundColor: n == 0 ? null : Hue.tint),
+      icon: const Icon(Icons.tune, color: Hue.accent),
+      onPressed: () => open<void>(context, const FiltersPage()),
+    );
+  }
+}
+
 class FiltersPage extends StatelessWidget {
   const FiltersPage({super.key});
 

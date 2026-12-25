@@ -7,6 +7,7 @@ import 'package:transit_core/transit_core.dart';
 
 import '../logic/clock.dart';
 import '../logic/words.dart';
+import 'live_sheet.dart';
 import 'parts.dart';
 import 'theme.dart';
 
@@ -420,7 +421,6 @@ class _WayListState extends State<WayList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _Hint(),
         Stack(
           children: [
             Column(
@@ -510,42 +510,41 @@ class _Hours extends StatelessWidget {
   );
 }
 
-/// How to read the cards, and a way to learn more.
-class _Hint extends StatelessWidget {
-  const _Hint();
+/// Under the cards: whether their times are live, and what the signs mean.
+class LegendButton extends StatelessWidget {
+  const LegendButton({required this.isLive, super.key});
+
+  /// The delays of the region count for these ways.
+  final bool isLive;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    child: InkWell(
-      onTap: () => showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        isScrollControlled: true,
-        builder: (_) => const StripLegend(),
-      ),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 40),
-        padding: const EdgeInsets.symmetric(horizontal: 1),
-        child: const Row(
-          children: [
-            Expanded(
-              child: Text('Сверху ваш путь, снизу место на часах', style: TextStyle(fontSize: 13, color: Hue.soft)),
-            ),
-            Icon(Icons.help_outline, size: 20, color: Hue.accent),
-          ],
+  Widget build(BuildContext context) {
+    final sign = liveSign(ModelScope.of(context));
+    return Center(
+      child: TextButton.icon(
+        onPressed: () => showModalBottomSheet<void>(
+          context: context,
+          showDragHandle: true,
+          isScrollControlled: true,
+          builder: (_) => StripLegend(isLive: isLive),
         ),
+        icon: Icon(isLive ? sign.icon : Icons.public, size: 17),
+        label: Text('${isLive ? sign.word : 'ONLINE'} | LEGEND'),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// What the signs on a card mean.
 class StripLegend extends StatelessWidget {
-  const StripLegend({super.key});
+  const StripLegend({required this.isLive, super.key});
+
+  /// With what is known of the delays of the region.
+  final bool isLive;
 
   @override
   Widget build(BuildContext context) {
+    final sign = liveSign(ModelScope.of(context));
     Widget row(double width, Widget sign, String title, String text) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -593,6 +592,16 @@ class StripLegend extends StatelessWidget {
               'Место на часах',
               'Время подписано над списком. Кружок: сейчас',
             ),
+            if (isLive) ...[
+              row(24, Icon(sign.icon, color: Hue.accent), sign.word, sign.about),
+              TextButton(onPressed: () => LiveSheet.open(context), child: const Text('Настроить живые данные')),
+            ] else
+              row(
+                24,
+                const Icon(Icons.public, color: Hue.accent),
+                'ONLINE',
+                'Варианты найдены ещё и через интернет: это дальше загруженных мест',
+              ),
             const SizedBox(height: 10),
             FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Понятно')),
           ],

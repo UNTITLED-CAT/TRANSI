@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:transit_core/transit_core.dart';
 
@@ -13,37 +15,78 @@ import 'theme.dart';
 
 /// What floats over the map and stands above the menu.
 
-/// How fresh the delays on the map are. A touch opens what is fetched and when.
-class AgePill extends StatelessWidget {
+String _short(int seconds) {
+  final (n, unit) = seconds < 60 ? (seconds, 'с') : (seconds ~/ 60, 'м');
+  return '$n$unit';
+}
+
+/// How old the delays on the map are, as "26с" or "2м". Without any there is only the sign. A touch
+/// opens what is fetched and when.
+class AgePill extends StatefulWidget {
   const AgePill({super.key});
 
   @override
+  State<AgePill> createState() => _AgePillState();
+}
+
+class _AgePillState extends State<AgePill> {
+  /// The seconds go on by themselves, as long as somebody sees them.
+  Timer? _timer;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _timer?.cancel();
+    final runs = TickerMode.valuesOf(context).enabled && ModelScope.of(context).region.isFresh(now());
+    _timer = runs ? Timer.periodic(const Duration(seconds: 1), (_) => setState(() {})) : null;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final m = ModelScope.of(context), fresh = m.region.isFresh(now());
-    return Material(
-      color: Colors.white,
-      elevation: 2,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => LiveSheet.open(context),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(fresh ? Icons.sensors : Icons.schedule, size: 17, color: fresh ? Hue.good : Hue.soft),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  liveLine(m),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13.5, color: fresh ? Hue.good : Hue.soft),
-                ),
+    final m = ModelScope.of(context), fresh = m.region.isFresh(now()), age = m.region.age(now());
+    final color = fresh ? Hue.good : Hue.soft;
+    return Tooltip(
+      message: liveLine(m),
+      child: Material(
+        color: Colors.white,
+        elevation: 2,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => LiveSheet.open(context),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            // The pill grows and shrinks with its text, the space around that stays.
+            child: AnimatedSize(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeInOut,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(liveSign(m).icon, size: 20, color: color),
+                  if (fresh) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      _short(age),
+                      // All digits are equally wide, or the pill would tremble every second.
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        color: color,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
