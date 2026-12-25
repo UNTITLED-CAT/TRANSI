@@ -27,15 +27,18 @@ Future<void> main() async {
 /// Reads the region that the store names.
 Future<AppModel> _open(Packs packs, Store store, FollowService service, Future<void> Function() reopen) async {
   final region = await packs.load(store.region, update: store.followed == null);
-  final data = RegionData.parse(region.pack, region.shapes), cells = await CellStore.open(data.table.source);
+  // All of it beside the screen, and at the same time: a phone has several cores.
+  final streetsSoon = RegionData.streets(region.streets);
+  // Only a journey under way can need more than the region.
+  final alone = store.followed == null ? IsolateEngine.start(region.pack, region.shapes) : null;
+  var (data, index) = await RegionData.open(region.pack, region.shapes);
+  final cells = await CellStore.open(data.table.source);
   final joined = await cells.following(store.followed, region.info, data.table);
-  final (engine, streets) = await (
-    IsolateEngine.start(region.pack, region.shapes, joined),
-    RegionData.streets(region.streets),
-  ).wait;
+  if (joined.isNotEmpty) (data, index) = await RegionData.open(region.pack, region.shapes, joined);
+  final (engine, streets) = await (alone ?? IsolateEngine.start(region.pack, region.shapes, joined), streetsSoon).wait;
   final online = Online();
   return AppModel(
-    data.join(joined),
+    data,
     engine,
     store,
     online,
@@ -48,6 +51,7 @@ Future<AppModel> _open(Packs packs, Store store, FollowService service, Future<v
     beyond: await Beyond.open(online),
     base: (pack: region.pack, shapes: region.shapes),
     joined: joined,
+    index: index,
     reopen: reopen,
   );
 }

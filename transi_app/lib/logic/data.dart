@@ -28,8 +28,16 @@ class RegionData {
     return RegionData(whole, Shapes.join(shapes, [for (final m in more) m.shapes], stops));
   }
 
-  /// The street map, which only the screen needs. Unpacking takes longer than a frame.
-  static Future<Streets> streets(Uint8List packed) async => Streets.read(await Isolate.run(() => _unpack(packed)));
+  /// All that the screen needs of the timetable, made beside it: that takes many frames.
+  static Future<(RegionData, PlaceIndex)> open(Uint8List pack, Uint8List shapes, [List<CellBytes> cells = const []]) =>
+      Isolate.run(() {
+        final data = RegionData.parse(pack, shapes).join(cells);
+        data.table.prepare();
+        return (data, PlaceIndex(data.table));
+      });
+
+  /// The street map, which only the screen needs.
+  static Future<Streets> streets(Uint8List packed) => Isolate.run(() => Streets.read(_unpack(packed)));
 
   static Uint8List _unpack(Uint8List b) => Uint8List.fromList(gzip.decode(b));
 
@@ -73,7 +81,7 @@ class PlaceRef {
   /// Which of its names a place shows can change with a new timetable, so all of them count.
   Place? _place(PlaceIndex index) {
     if (isPoint) return null;
-    final near = index.places.where((p) => distance(p.lat, p.lon, lat, lon) < 1000).toList();
+    final near = index.near(lat, lon, 1000);
     return near.where((p) => p.name == name).firstOrNull ??
         near.where((p) => p.stops.any((s) => index.table.stopNames[s] == name)).firstOrNull;
   }

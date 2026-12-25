@@ -14,7 +14,7 @@ import 'theme.dart';
 /// resolution of the screen; while a zoom gesture runs, the images are scaled, and as soon as
 /// it rests, new ones are drawn. Names are drawn afresh in every frame, never cut or scaled.
 class StreetLayer extends StatefulWidget {
-  const StreetLayer({required this.streets, this.rails = true, this.taken, super.key});
+  const StreetLayer({required this.streets, this.rails = true, this.taken, this.busy, super.key});
 
   final Streets streets;
 
@@ -23,6 +23,9 @@ class StreetLayer extends StatefulWidget {
 
   /// Where other things stand on the screen: names that touch them are left out.
   final ValueListenable<List<Rect>>? taken;
+
+  /// True for the moments in which nothing should be drawn, because something else moves.
+  final bool Function()? busy;
 
   @override
   State<StreetLayer> createState() => _StreetLayerState();
@@ -53,7 +56,13 @@ class _StreetLayerState extends State<StreetLayer> {
     final camera = MapCamera.of(context), ratio = MediaQuery.devicePixelRatioOf(context);
     final text = (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(1.0, 1.3);
     if (_sheets?.ratio != ratio || _sheets?.textScale != text) _drop();
-    final sheets = _sheets ??= StreetSheets(widget.streets, ratio, textScale: text, rails: widget.rails);
+    final sheets = _sheets ??= StreetSheets(
+      widget.streets,
+      ratio,
+      textScale: text,
+      rails: widget.rails,
+      busy: () => mounted && (widget.busy?.call() ?? false),
+    );
     if (camera.size.isEmpty || !camera.size.isFinite) return const SizedBox.shrink();
     final origin = camera.pixelOrigin;
     final view = StreetView(camera.zoom, origin.dx, origin.dy, camera.size);
@@ -120,32 +129,37 @@ class _Sheet {
 
 /// Draws the squares, keeps them, and gives them back when the memory is needed.
 class StreetSheets extends ChangeNotifier {
-  StreetSheets(Streets streets, this.ratio, {this.textScale = 1, bool rails = true})
+  StreetSheets(Streets streets, this.ratio, {this.textScale = 1, bool rails = true, this.busy})
     : ground = StreetGround(streets, rails: rails),
       side = (256 * ratio).round() {
     names = StreetNames(ground, ratio, textScale);
     streets.listeners.add(_renew);
   }
 
-  /// Another part of the map has come: what shows it is drawn anew, and stays until then.
-  void _renew((double, double, double, double) area) {
+  /// Another part of the map has come: what shows it is drawn anew, and stays until then. Where finer
+  /// levels than those of [zooms] are drawn it changes nothing, and nothing is drawn again.
+  void _renew((double, double, double, double) area, Set<int>? zooms) {
+    bool shows(double zoom, Rect r) =>
+        zooms == null || ground.parts(zoom, r).any((p) => p.$3 || zooms.contains(p.$1.zoom));
     final (west, north, east, south) = area;
     for (final sheet in _sheets) {
       final k = 256 * math.pow(2, sheet.zoom) * ratio / side;
-      final changed = Rect.fromLTRB(west * k, north * k, east * k, south * k).inflate(.1);
+      final changed = Rect.fromLTRB(west * k, north * k, east * k, south * k).inflate(.1), size = side / ratio;
       for (final at in sheet.asked.toList()) {
         if (!changed.overlaps(Rect.fromLTWH(at.$1.toDouble(), at.$2.toDouble(), 1, 1))) continue;
+        if (!shows(sheet.zoom, Rect.fromLTWH(at.$1 * size, at.$2 * size, size, size))) continue;
         sheet.asked.remove(at);
         sheet.stale.add(at);
       }
     }
-    _farStale = true;
+    if (_farView case final f? when shows(f.zoom, f.rect)) _farStale = true;
     names.isStale = true;
     _wake();
     notifyListeners();
   }
 
   final double ratio, textScale;
+  final bool Function()? busy;
   final StreetGround ground;
   late final StreetNames names;
 
@@ -239,6 +253,10 @@ class StreetSheets extends ChangeNotifier {
   void _step() {
     _work = null;
     if (_gone) return;
+    if (busy?.call() ?? false) {
+      _work = Timer(const Duration(milliseconds: 30), _step);
+      return;
+    }
     final clock = Stopwatch()..start();
     while (clock.elapsedMicroseconds < 4000) {
       final job = _job ??= _next()?.iterator;
@@ -888,7 +906,8 @@ class StreetNames {
       out.addAll(kept);
     }
 
-    for (final p in streets.places) {
+    for (final (i, p) in streets.places.indexed) {
+      if (i % 2000 == 1999) yield null;
       final look = _placeLook(p, v.zoom);
       if (look == null || !area.contains(Offset(p.x * world, p.y * world))) continue;
       if (kept.any((l) => l.isPlace && l.name == p.name && l.x == p.x && l.y == p.y)) continue;

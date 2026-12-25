@@ -470,23 +470,65 @@ void main() {
     await s.close();
   });
 
-  testWidgets('a change of section moves no panel', (tester) async {
+  testWidgets('from section to section the panel glides, and the map stays', (tester) async {
     final s = await Phone.open(tester, evening, prepare: (s) => s.stations = [ebert]);
-    final handle = find.byKey(Shell.handle);
-    final heights = <String, double>{};
-    for (final name in ['Маршрут', 'Поездки', 'Карта', 'Поездки', 'Маршрут', 'Карта']) {
-      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(name)));
+    final camera = tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!.camera;
+    double edge(Section of) =>
+        tester.getTopLeft(find.descendant(of: find.byKey(ValueKey(of)), matching: find.byKey(Shell.handle))).dy;
+    Future<void> touch(Section to) =>
+        tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(to.title)));
+    double pill() => tester.getBottomLeft(find.byType(ExpressPill)).dy;
+    final heights = {Section.map: edge(Section.map)}, over = heights[Section.map]! - pill();
+    var last = Section.map;
+    for (final to in [Section.route, Section.trips, Section.map, Section.trips, Section.route, Section.map]) {
+      final from = edge(last);
+      await touch(to);
       await tester.pump();
-      final first = tester.getTopLeft(handle).dy;
-      // The button over the map stands where it belongs from the first frame on.
-      double? pill() => name == 'Карта' ? tester.getTopLeft(find.byType(ExpressPill)).dy : null;
-      final button = pill();
+      expect(edge(to), closeTo(from, .01), reason: 'from $last to $to: the first picture');
+      final way = <double>[from];
+      for (var i = 0; i < 25; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        way.add(edge(to));
+        if (to == Section.map) expect(edge(to) - pill(), closeTo(over, .01));
+        // Both panels have one edge.
+        if (find.byKey(Shell.handle).evaluate().length > 1) expect(edge(last), closeTo(edge(to), .01));
+      }
+      final end = way.last, steps = [for (var i = 1; i < way.length; i++) (way[i] - way[i - 1]) * (end - from).sign];
+      expect(steps.every((d) => d >= -.01), isTrue, reason: 'there and not back');
+      expect(steps.every((d) => d <= (end - from).abs() * .3 + .01), isTrue, reason: 'without a leap');
+      expect(find.byKey(Shell.handle), findsOneWidget);
       await s.settle();
-      expect(pill(), button);
-      expect(tester.getTopLeft(handle).dy, first, reason: name);
-      expect(heights.putIfAbsent(name, () => first), first, reason: name);
+      expect(edge(to), closeTo(end, .01));
+      expect(heights.putIfAbsent(to, () => end), closeTo(end, .01));
+      last = to;
     }
-    expect(heights['Поездки'], heights['Маршрут']);
+    expect(heights[Section.trips], heights[Section.route]);
+    expect(tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!.camera, camera);
+
+    // Another touch on the way goes on from where the panel is.
+    await touch(Section.trips);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 80));
+    final there = edge(Section.trips);
+    expect(there, inExclusiveRange(heights[Section.trips]!, heights[Section.map]!));
+    await touch(Section.map);
+    await tester.pump();
+    expect(edge(Section.map), closeTo(there, .01));
+    await s.settle();
+    expect(edge(Section.map), closeTo(heights[Section.map]!, .01));
+
+    // The map that was pulled up goes from there, and is low again the next time.
+    await tester.drag(find.byKey(Shell.handle), const Offset(0, -400));
+    await s.settle();
+    final high = edge(Section.map);
+    await touch(Section.route);
+    await tester.pump();
+    expect(edge(Section.route), closeTo(high, .01));
+    await s.settle();
+    await touch(Section.map);
+    await s.settle();
+    expect(edge(Section.map), closeTo(heights[Section.map]!, .01));
     await s.close();
   });
 

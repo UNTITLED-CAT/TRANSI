@@ -188,7 +188,7 @@ void main() {
     await stage.idle();
     await stage.move(49.0095, 8.4037, 14.3, frames: 4);
     for (final tell in [..._Stage.streets.listeners]) {
-      tell(_Stage.streets.area);
+      tell(_Stage.streets.area, null);
     }
     await stage.move(49.0095, 8.4037, 14, frames: 4);
     final pixels = (await tester.runAsync((await stage.picture()).toByteData))!;

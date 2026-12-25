@@ -256,7 +256,7 @@ class _ShellScope extends InheritedWidget {
   bool updateShouldNotify(_ShellScope old) => false;
 }
 
-class ShellState extends State<Shell> {
+class ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   final _map = MapController();
   final _docks = {for (final s in Section.values) s: _Dock(s.root.height)};
   final _piles = {
@@ -264,6 +264,36 @@ class ShellState extends State<Shell> {
   };
   Section _section = Section.map;
   Timer? _timer;
+
+  /// From one section to another. The edge of the panel goes from the height of the old one to that
+  /// of the new one, and what stands in it changes meanwhile. The map does not move.
+  late final _change = AnimationController(vsync: this, value: 1, duration: const Duration(milliseconds: 280))
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed && _before != null) setState(_arrive);
+    });
+  late final Animation<double> _changed = CurvedAnimation(parent: _change, curve: Curves.easeOutCubic);
+  late final _moves = Listenable.merge([_change, for (final d in _docks.values) d.extent]);
+
+  /// How much of what stands in the panel of a section can be seen: first the old goes, then the new
+  /// comes, so that no text stands on another.
+  double _seen(Section s) => _before == null
+      ? 1
+      : s == _section
+      ? ((_change.value - .25) / .6).clamp(0, 1)
+      : (1 - _change.value / .35).clamp(0, 1);
+
+  /// The section that goes out of sight at the moment, and where the edge was when that began.
+  Section? _before;
+  double _edgeBefore = 0;
+
+  /// The upper edge of the panel as it is seen, as a share of the screen.
+  double get _edge {
+    final to = _dock.extent.value;
+    return _before == null ? to : _edgeBefore + (to - _edgeBefore) * _changed.value;
+  }
+
+  /// Of two panels the lower one lies above and fades: the other one reaches the bottom at any time.
+  Section get _above => _before != null && _docks[_before]!.extent.value < _dock.extent.value ? _before! : _section;
 
   /// The next departures of the saved trips, for the list and for the bar over the menu.
   final nextRides = ValueNotifier<Map<SavedTrip, List<Journey>>>(const {});
@@ -313,6 +343,7 @@ class ShellState extends State<Shell> {
   @override
   void dispose() {
     _timer?.cancel();
+    _change.dispose();
     super.dispose();
   }
 
@@ -415,20 +446,43 @@ class ShellState extends State<Shell> {
   /// The panel of a section is as it was left, and the map stays where it is.
   void _switch(Section section, {required bool keep}) {
     if (keep) _keep();
-    if (section != _section) _stow();
-    setState(() => _section = section);
+    setState(() => _enter(section));
     unawaited(_refresh());
+  }
+
+  /// Puts [section] on the screen.
+  void _enter(Section section) {
+    if (section == _section) return;
+    final edge = _edge;
+    _arrive();
+    _edgeBefore = edge;
+    _before = _section;
+    _section = section;
+    _change.value = 0;
+    final above = _above;
+    // The first picture takes the longest: nothing moves before it is there.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _before == null) return;
+      unawaited(_change.forward());
+      // The new panel may stand at another height only now.
+      if (_above != above) setState(() {});
+    });
+  }
+
+  /// The old section is out of sight.
+  void _arrive() {
+    if (_before case final s?) _stow(s);
+    _before = null;
   }
 
   /// Looks for a way in the section that is made for it. Without a goal it asks for one.
   void plan(PlaceRef? from, PlaceRef? to) {
     _keep();
     final moved = _section != Section.route;
-    if (moved) _stow();
     _piles[Section.route]!
       ..removeRange(1, _piles[Section.route]!.length)
       ..add(_Entry(WaysView(from, to)));
-    setState(() => _section = Section.route);
+    setState(() => _enter(Section.route));
     _settle(null, 0, jump: moved);
   }
 
@@ -474,10 +528,10 @@ class ShellState extends State<Shell> {
 
   /// Sets the panel of the section that is left the way it is to be found again. The map starts
   /// with its stations out of sight.
-  void _stow() {
-    final d = _dock;
-    if (!d.sheet.isAttached || !(_top.view is MapView || d.isLow && _top.fold == null)) return;
-    d.sheet.jumpTo(_heightOf(_top.view, d).clamp(d.line, Shell.full));
+  void _stow(Section section) {
+    final d = _docks[section]!, top = _piles[section]!.last;
+    if (!d.sheet.isAttached || !(top.view is MapView || d.isLow && top.fold == null)) return;
+    d.sheet.jumpTo(_heightOf(top.view, d).clamp(d.line, Shell.full));
     if (d.scroll?.hasClients ?? false) d.scroll!.jumpTo(0);
   }
 
@@ -713,6 +767,7 @@ class ShellState extends State<Shell> {
               covered: top.view.full ? Shell.half : _heightOf(top.view),
               boards: m.store.mapBoards && !show.alone && !top.view.full,
               idle: () => _dock.extent.value > .9,
+              busy: () => _before != null,
               resting: () => _top.view is MapView,
               onStop: (p) {
                 if (top.view case StationView(:final place) when place == p) return;
@@ -776,24 +831,39 @@ class ShellState extends State<Shell> {
           ),
         ),
         if (top.view is MapView || top.view is StationView)
-          ValueListenableBuilder(
-            valueListenable: _dock.extent,
-            builder: (context, extent, child) =>
-                Positioned(left: 14, bottom: extent * height + 14, child: extent > .72 ? const SizedBox() : child!),
+          ListenableBuilder(
+            listenable: _moves,
+            builder: (context, child) =>
+                Positioned(left: 14, bottom: _edge * height + 14, child: _edge > .72 ? const SizedBox() : child!),
             child: ExpressPill(on: m.store.mapBoards, onTap: _express),
           ),
-        for (final s in Section.values)
+        for (final s in [...Section.values.where((s) => s != _above), _above])
           Offstage(
             key: ValueKey(s),
-            offstage: s != _section,
+            offstage: s != _section && s != _before,
             child: TickerMode(
               enabled: s == _section,
-              child: NotificationListener<DraggableScrollableNotification>(
-                onNotification: (n) {
-                  _docks[s]!.extent.value = n.extent;
-                  return false;
-                },
-                child: _panels(s, _barHeight(context, _bar(context, s))),
+              child: ExcludeSemantics(
+                excluding: s != _section,
+                child: IgnorePointer(
+                  ignoring: s != _section,
+                  child: ListenableBuilder(
+                    listenable: _moves,
+                    builder: (context, child) => Transform.translate(
+                      offset: Offset(0, _before == null ? 0 : (_docks[s]!.extent.value - _edge) * height),
+                      child: Opacity(opacity: s == _above ? _seen(s) : 1, child: child),
+                    ),
+                    child: RepaintBoundary(
+                      child: NotificationListener<DraggableScrollableNotification>(
+                        onNotification: (n) {
+                          _docks[s]!.extent.value = n.extent;
+                          return false;
+                        },
+                        child: _panels(s, _barHeight(context, _bar(context, s))),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -806,14 +876,17 @@ class ShellState extends State<Shell> {
                 valueListenable: top.footer,
                 builder: (_, footer, _) => footer == null
                     ? const SizedBox.shrink()
-                    : Container(
-                        width: double.infinity,
-                        decoration: const BoxDecoration(
-                          color: Colors.white,
-                          border: Border(top: BorderSide(color: Hue.line)),
+                    : FadeTransition(
+                        opacity: _changed,
+                        child: Container(
+                          width: double.infinity,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            border: Border(top: BorderSide(color: Hue.line)),
+                          ),
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                          child: footer,
                         ),
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                        child: footer,
                       ),
               ),
               if (bar != null) SizedBox(height: barHeight, child: bar),
@@ -825,10 +898,9 @@ class ShellState extends State<Shell> {
   }
 
   /// The buttons on the map go when the panel is over it, as in a full one that is pulled up.
-  Widget _whileMapSeen({required Widget child}) => ValueListenableBuilder(
-    valueListenable: _dock.extent,
-    builder: (context, extent, child) =>
-        extent > .72 || _top.view.full && _top.fold == null ? const SizedBox.shrink() : child!,
+  Widget _whileMapSeen({required Widget child}) => ListenableBuilder(
+    listenable: _moves,
+    builder: (context, child) => _edge > .72 || _top.view.full && _top.fold == null ? const SizedBox.shrink() : child!,
     child: child,
   );
 
@@ -852,59 +924,81 @@ class ShellState extends State<Shell> {
         child: SingleChildScrollView(
           controller: scroll,
           physics: const AlwaysScrollableScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(
-                button: true,
-                label: 'Развернуть или свернуть панель',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _toggle,
-                  child: Center(
-                    child: Container(
-                      key: Shell.handle,
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(top: 10, bottom: 12),
-                      decoration: BoxDecoration(color: const Color(0xFFC3CFD1), borderRadius: BorderRadius.circular(2)),
-                    ),
-                  ),
-                ),
-              ),
-              // The views below stay as they were, so that the way back changes nothing.
-              for (final e in _piles[section]!)
-                _Slot(
-                  e,
-                  key: e.key,
-                  child: Offstage(
-                    offstage: e != _piles[section]!.last,
-                    child: TickerMode(
-                      enabled: e == _piles[section]!.last,
-                      child: ValueListenableBuilder(
-                        valueListenable: e.footer,
-                        builder: (context, footer, child) => Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            16,
-                            0,
-                            16,
-                            e.view is MapView
-                                ? barHeight
-                                : barHeight + 24 + (footer == null ? 0 : Shell.footerOf(context)),
-                          ),
-                          child: child,
+          child: _sliding(
+            section,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  button: true,
+                  label: 'Развернуть или свернуть панель',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _toggle,
+                    child: Center(
+                      child: Container(
+                        key: Shell.handle,
+                        width: 40,
+                        height: 4,
+                        margin: const EdgeInsets.only(top: 10, bottom: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFC3CFD1),
+                          borderRadius: BorderRadius.circular(2),
                         ),
-                        child: e.panel,
                       ),
                     ),
                   ),
                 ),
-            ],
+                // The views below stay as they were, so that the way back changes nothing.
+                for (final e in _piles[section]!)
+                  _Slot(
+                    e,
+                    key: e.key,
+                    child: Offstage(
+                      offstage: e != _piles[section]!.last,
+                      child: TickerMode(
+                        enabled: e == _piles[section]!.last,
+                        child: ValueListenableBuilder(
+                          valueListenable: e.footer,
+                          builder: (context, footer, child) => Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              0,
+                              16,
+                              e.view is MapView
+                                  ? barHeight
+                                  : barHeight + 24 + (footer == null ? 0 : Shell.footerOf(context)),
+                            ),
+                            child: child,
+                          ),
+                          child: e.panel,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       );
     },
   );
+
+  /// What stands in a panel comes a little from the side on which its section is in the menu.
+  Widget _sliding(Section section, Widget child) => AnimatedBuilder(
+    animation: _change,
+    builder: (context, child) {
+      final from = _before, t = _changed.value;
+      final way = from == null ? 0 : (_section.index - from.index).sign * _slide;
+      return Transform.translate(
+        offset: Offset(section == _section ? way * (1 - t) : -way * t, 0),
+        child: Opacity(opacity: section == _above ? 1 : _seen(section), child: child),
+      );
+    },
+    child: RepaintBoundary(child: child),
+  );
+
+  static const _slide = 32.0;
 }
 
 /// Tells a panel which place in the pile it has.
