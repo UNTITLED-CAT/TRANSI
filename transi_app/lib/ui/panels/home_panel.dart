@@ -44,11 +44,23 @@ class HomePanel extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         const UpdateLine(),
+        if (m.status != null) const FollowedCard(),
+        Row(
+          children: [
+            Expanded(child: Text('Маршруты', style: title)),
+            TextButton.icon(
+              onPressed: () => _addTrip(context),
+              icon: const Icon(Icons.add, size: 19),
+              label: const Text('Добавить'),
+            ),
+          ],
+        ),
         if (trips.isEmpty)
-          Text('Найдите поездку и нажмите на звезду, она появится здесь.', style: Theme.of(context).textTheme.bodySmall)
-        else
-          _NextTrip(trips.first, next[trips.first]),
-        for (final t in trips.skip(1)) ...[_TripRow(t, next[t]), const Divider(height: 1)],
+          Text(
+            'Добавьте маршрут или нажмите на звезду у найденного, он появится здесь.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        for (final t in trips) ...[_TripRow(t, next[t]), const Divider(height: 1)],
         const SizedBox(height: 18),
         Row(
           children: [
@@ -87,7 +99,7 @@ class HomePanel extends StatelessWidget {
         const SizedBox(height: 18),
         Row(
           children: [
-            Expanded(child: Text('Избранное', style: title)),
+            Expanded(child: Text('Места', style: title)),
             TextButton.icon(
               onPressed: () => _add(context),
               icon: const Icon(Icons.add, size: 19),
@@ -138,6 +150,17 @@ Future<void> _add(BuildContext context) async {
   // A point is nothing without a name.
   final name = await askName(context, 'Как назвать это место?', '');
   if (name != null && name.isNotEmpty) m.toggleStar(PlaceRef.point(name, p.lat, p.lon));
+}
+
+Future<void> _addTrip(BuildContext context) async {
+  final from = await open<PlaceRef>(context, const PickerPage(hint: 'Откуда', here: false));
+  if (from == null || !context.mounted) return;
+  final to = await open<PlaceRef>(context, const PickerPage(hint: 'Куда', here: false));
+  if (to == null || !context.mounted) return;
+  final m = ModelScope.read(context), trip = SavedTrip(from, to);
+  if (m.named(from) == m.named(to)) return Shell.of(context).say('Это одно и то же место');
+  if (m.isSaved(trip)) return Shell.of(context).say('Этот маршрут уже есть');
+  m.toggleSaved(trip);
 }
 
 Future<void> _addPlan(BuildContext context) async {
@@ -321,22 +344,26 @@ class TripBar extends StatelessWidget {
   );
 }
 
-class _NextTrip extends StatelessWidget {
-  const _NextTrip(this.trip, this.next);
-
-  final SavedTrip trip;
-  final List<Journey>? next;
+/// The journey under way. All about it opens with a touch, so that the rest of the section stays at hand.
+class FollowedCard extends StatelessWidget {
+  const FollowedCard({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final (:go, :walk, :ways) = _timing(context, trip, next);
-    final m = ModelScope.of(context), small = Theme.of(context).textTheme.bodySmall!;
+    final m = ModelScope.of(context), f = m.follower!, s = m.status!, step = nextStep(f, s, now());
+    final ride = s.broken ? null : s.rides.elementAtOrNull(s.current)?.ride;
+    final small = Theme.of(context).textTheme.bodySmall!;
+    final (back, edge, ink) = switch (s.risk) {
+      Risk.broken => (Hue.badBack, Hue.badText, Hue.badText),
+      Risk.tight => (Hue.warnBack, Hue.warnText, Hue.warnText),
+      _ => (const Color(0xFFF0F8F9), const Color(0xFFB9D9DF), Hue.accent),
+    };
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Panel(
-        color: const Color(0xFFF0F8F9),
-        border: const Color(0xFFB9D9DF),
-        onTap: () => Shell.of(context).push(WaysView(trip.from, trip.to)),
+        color: back,
+        border: edge,
+        onTap: Shell.of(context).toFollowed,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -347,56 +374,42 @@ class _NextTrip extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(m.titleOf(trip.to), style: Theme.of(context).textTheme.titleLarge),
+                      Text(m.titleOf(f.followed.to), style: Theme.of(context).textTheme.titleLarge),
                       Text(
-                        'от ${m.titleOf(trip.from)}${walk >= 60 ? ', идти ${minutes(walk + 59)}' : ''}',
+                        s.broken || s.finished ? step.lead : 'слежу, на месте в ${clock(s.arrival)}',
                         style: small.copyWith(fontSize: 14),
                       ),
                     ],
                   ),
                 ),
-                if (go != null) ...[
-                  const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        go - now() < 60
-                            ? (walk >= 60 ? 'выходите' : 'отправление')
-                            : (walk >= 60 ? 'выйти через' : 'через'),
-                        style: const TextStyle(fontSize: 13.5, color: Hue.accent),
-                      ),
-                      Text(
-                        go - now() < 60 ? 'сейчас' : (go - now() < 3600 ? minutes(go - now()) : clock(go)),
-                        style: const TextStyle(
-                          fontSize: 23,
-                          height: 1.15,
-                          fontWeight: FontWeight.w700,
-                          color: Hue.accent,
-                        ),
-                      ),
-                    ],
+                const SizedBox(width: 10),
+                if (step.left.isEmpty)
+                  Icon(Icons.chevron_right, color: ink)
+                else
+                  Text(
+                    step.left,
+                    style: TextStyle(fontSize: 23, height: 1.15, fontWeight: FontWeight.w700, color: ink),
                   ),
-                ],
               ],
             ),
             const SizedBox(height: 10),
-            if ((next != null || !ModelScope.of(context).covers(trip.from, trip.to)) && _isFar(context, trip, ways))
-              Text(farTrip, style: small)
-            else if (next != null && ways.isEmpty)
-              Text('в ближайшие часы рейсов нет', style: small)
-            else
-              Wrap(
-                spacing: 16,
-                runSpacing: 6,
-                children: [
-                  for (final j in ways)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [RideChip(j.rides.first, size: 13), const SizedBox(width: 6), Text(clock(leavesAt(j)))],
-                    ),
+            Row(
+              children: [
+                // Its name is not said twice.
+                if (ride != null && !step.deed.startsWith(ride.line)) ...[
+                  RideChip(ride, size: 13),
+                  const SizedBox(width: 8),
                 ],
-              ),
+                Expanded(
+                  child: Text(
+                    step.deed,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),

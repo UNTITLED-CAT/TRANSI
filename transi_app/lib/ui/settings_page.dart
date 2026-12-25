@@ -244,7 +244,7 @@ class _MapSettingsState extends State<_MapSettings> {
           value: m.store.tripBar,
           onChanged: m.setTripBar,
         ),
-        hint: 'Ближайшая из сохранённых поездок. «Один раз»: после запуска, пока вы не откроете что-нибудь другое.',
+        hint: 'Ближайшая из сохранённых поездок снизу карты. «Один раз»: после запуска, пока вы не откроете что-нибудь другое.',
       ),
       _Details([
         _Preview(look),

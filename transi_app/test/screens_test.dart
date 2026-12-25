@@ -34,7 +34,7 @@ void main() {
   Finder line(String l) => find.descendant(of: find.byType(StationPanel), matching: find.widgetWithText(LineChip, l));
 
   testWidgets('the map: a line to find a station, and the nearest usual trip', (tester) async {
-    final s = await Phone.open(tester, evening, here: home);
+    final s = await Phone.open(tester, evening, here: home, prepare: (x) => x.tripBar = TripBarMode.always);
     await s.shot('01-map');
     expect(find.text('Найти станцию'), findsOneWidget);
     // From Ebertstraße: that is where the traveller is.
@@ -57,7 +57,7 @@ void main() {
 
   testWidgets('the stations with a star are out of sight until the panel is opened', (tester) async {
     final s = await Phone.open(tester, evening, here: home, prepare: (x) => x.stations = const [ebert]);
-    final menu = tester.getTopLeft(find.byType(TripBar)).dy, handle = find.byKey(Shell.handle);
+    final menu = tester.getTopLeft(find.byType(NavigationBar)).dy, handle = find.byKey(Shell.handle);
     expect(tester.getTopLeft(star).dy, greaterThanOrEqualTo(menu));
     await s.shot('17-map-low');
     await s.tap(handle);
@@ -70,13 +70,47 @@ void main() {
     await s.tap(star);
     expect(find.byType(StationPanel), findsOneWidget);
     await s.tap(find.byTooltip('Назад').first);
-    expect(tester.getTopLeft(star).dy, greaterThanOrEqualTo(menu - TripBar.height));
+    expect(tester.getTopLeft(star).dy, greaterThanOrEqualTo(menu));
     await s.close();
   });
 
-  testWidgets('the nearest trip stands on the map once, always or never', (tester) async {
+  testWidgets('a trip is kept from the list, and with the star also from the present place', (tester) async {
+    final s = await Phone.open(tester, evening, here: home, prepare: (x) => x.trips = const []);
+    Future<void> choose(String name) async {
+      await tester.enterText(find.byType(TextField), name);
+      await s.settle();
+      await s.tap(find.byType(ListTile));
+    }
+
+    await s.section('Поездки');
+    await s.tap(find.text('Добавить').first);
+    await choose('Ebertstr');
+    await choose('Durlacher Tor');
+    expect(s.model.titleOf(s.model.store.trips.single.from), 'Ebertstraße');
+    expect(find.textContaining('Durlacher Tor'), findsWidgets);
+    await s.shot('19-trips-added');
+
+    await s.section('Маршрут');
+    await s.tap('Куда?');
+    await choose('Mühlburger Tor');
+    expect(find.text('Моё место'), findsOneWidget);
+    await s.tap(find.byTooltip('Добавить в мои поездки'));
+    expect(s.model.titleOf(s.model.store.trips.last.to), 'Mühlburger Tor');
+    expect(s.model.store.trips.last.from.name, isNot(home.name));
+    expect(find.textContaining('Сохранено: '), findsOneWidget);
+    await s.tap(find.byTooltip('Убрать из моих поездок'));
+    expect(s.model.store.trips, hasLength(1));
+    await s.close();
+  });
+
+  testWidgets('the nearest trip stands on the map only for those who ask for it', (tester) async {
     final s = await Phone.open(tester, evening, here: home), bar = find.byType(TripBar);
-    expect(s.model.store.tripBar, TripBarMode.once);
+    expect(s.model.store.trips, isNotEmpty);
+    expect(bar, findsNothing);
+    s.model.setTripBar(TripBarMode.once);
+    await s.settle();
+    expect(bar, findsOneWidget);
+    expect((Store(s.model.store.file)..load()).tripBar, TripBarMode.once);
     await s.section('Поездки');
     await s.section('Карта');
     expect(bar, findsNothing);
@@ -91,7 +125,10 @@ void main() {
     s.model.setTripBar(TripBarMode.never);
     await s.settle();
     expect(bar, findsNothing);
-    expect((Store(s.model.store.file)..load()).tripBar, TripBarMode.never);
+    // What the versions before have left there on their own does not count.
+    final file = s.model.store.file, kept = file.readAsStringSync();
+    file.writeAsStringSync(kept.replaceFirst('{', '{"tripBar":"once",'));
+    expect((Store(file)..load()).tripBar, TripBarMode.never);
     await s.close();
   });
 
@@ -316,7 +353,7 @@ void main() {
     await s.section('Поездки');
     await s.shot('11-trips');
     expect(find.text('Мои поездки'), findsOneWidget);
-    expect(find.text('Избранное'), findsOneWidget);
+    expect(find.text('Места'), findsOneWidget);
     // The next ride of every trip.
     expect(find.descendant(of: find.byType(HomePanel), matching: find.byType(LineChip)), findsAtLeastNWidgets(4));
     await s.tap(find.descendant(of: find.byType(HomePanel), matching: find.text('Stuttgart Hbf')));

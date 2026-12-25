@@ -232,9 +232,7 @@ class _WaysPanelState extends State<WaysPanel> {
   Widget build(BuildContext context) {
     final m = ModelScope.of(context), shell = Shell.of(context), root = shell.isRoot(context);
     final t = _time, from = _from, to = _to;
-    // A trip from where one just stands is not one to keep.
-    final trip = from == null || to == null || to == m.here ? null : SavedTrip(from, to);
-    final saved = trip != null && m.isSaved(trip);
+    final trip = _toKeep(m), saved = trip != null && m.isSaved(trip);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -263,11 +261,19 @@ class _WaysPanelState extends State<WaysPanel> {
                 ),
               ),
             ),
-            if (trip != null)
+            if (to != null)
               IconButton(
                 tooltip: saved ? 'Убрать из моих поездок' : 'Добавить в мои поездки',
                 icon: Icon(saved ? Icons.star : Icons.star_border, color: Hue.accent),
-                onPressed: () => m.toggleSaved(trip),
+                onPressed: trip == null
+                    ? null
+                    : () {
+                        m.toggleSaved(trip);
+                        // Which stop stands for the present place is not seen here.
+                        if (!saved && (trip.from != from || trip.to != to)) {
+                          shell.say('Сохранено: ${m.titleOf(trip.from)} – ${m.titleOf(trip.to)}');
+                        }
+                      },
               ),
           ],
         ),
@@ -295,6 +301,21 @@ class _WaysPanelState extends State<WaysPanel> {
         if (to == null) ..._usual(m) else ..._found(m, shell),
       ],
     );
+  }
+
+  /// The trip that the star keeps. Where one just stands is not a place to keep: the stop where the
+  /// ways begin or end takes its place. Null as long as no way is known.
+  SavedTrip? _toKeep(AppModel m) {
+    final from = _from, to = _to;
+    if (to == null) return null;
+    final open = from == null || from == m.here, home = to == m.here;
+    if (!open && !home) return SavedTrip(from, to);
+    PlaceRef stop(Call c) => PlaceRef(c.name, c.lat, c.lon);
+    final all = [
+      for (final w in _ways ?? const <Journey>[])
+        if (w.rides.isNotEmpty) SavedTrip(open ? stop(w.rides.first.from) : from, home ? stop(w.rides.last.to) : to),
+    ];
+    return all.where(m.isSaved).firstOrNull ?? all.firstOrNull;
   }
 
   /// Without a goal: the places and trips that are most likely meant.

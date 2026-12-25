@@ -87,7 +87,7 @@ void main() {
     expect(find.descendant(of: panel, matching: find.widgetWithText(LineChip, 'RB26')), findsAtLeastNWidgets(1));
     await s.shot('53-far-station');
     await s.section('Поездки');
-    expect(find.descendant(of: find.byType(HomePanel), matching: find.text(farTrip)), findsOneWidget);
+    expect(find.descendant(of: find.byType(HomePanel), matching: find.textContaining(farTrip)), findsOneWidget);
     expect(find.textContaining('рейсов нет'), findsNothing);
     await s.close();
   });
@@ -103,9 +103,8 @@ void main() {
         ..trips = const [SavedTrip(freiburg, basel)],
     );
     expect(s.model.covers(freiburg, basel), isTrue);
-    expect(find.text('через интернет'), findsOneWidget);
     await s.section('Поездки');
-    expect(find.text(farTrip), findsOneWidget);
+    expect(find.textContaining(farTrip), findsOneWidget);
     expect(find.textContaining('рейсов нет'), findsNothing);
     await s.close();
   });
