@@ -310,7 +310,7 @@ class Tracker {
   /// The way without any ride, when it is not too long.
   Journey? _onFoot(Endpoint from, Endpoint to, int time) {
     final walk = options.search.walk(walkTime(distance(from.lat, from.lon, to.lat, to.lon)));
-    return walk > options.search.maxWalk ? null : Journey([Walk(walk, from.name, to.name)], time, time + walk);
+    return walk > options.search.maxOnFoot ? null : Journey([Walk(walk, from.name, to.name)], time, time + walk);
   }
 
   /// Ways on for one who gets out of ride [i] of the plan at [time]. Pauses are kept, except for

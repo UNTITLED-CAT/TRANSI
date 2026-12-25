@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -31,7 +32,7 @@ void main() {
     Store(file)
       ..trips = const [SavedTrip(a, b)]
       ..recent = const [b]
-      ..filters = const Filters(without: {Mode.bus}, maxTransfers: 1, margin: 5, maxWalk: 10, pace: 1.3)
+      ..filters = const Filters(without: {Mode.bus}, maxTransfers: 1, margin: 5, maxWalk: 15, pace: 1.3)
       ..followed = Followed(way, a, b, const Filters(), missed: 0)
       ..live = const LiveSettings(onMobile: LiveMode.timetable)
       ..vehicles = const VehicleLook(length: .5, maxLength: 300)
@@ -40,14 +41,16 @@ void main() {
       ..notices = const NoticeSettings(leaveAhead: 600, off: {NoticeKind.faster})
       ..camera = (49.01, 8.4, 15.5)
       ..stations = const [b, a]
-      ..hidden = {MapLayer.buses, MapLayer.unsure}
+      ..hidden = {MapLayer.unsure}
+      ..hiddenModes = {Mode.bus, ...ModeGroup.city.modes}
+      ..ticketOnly = true
       ..save();
     final s = Store(file)..load();
     expect(s.trips, const [SavedTrip(a, b)]);
     expect(s.recent, const [b]);
     expect(
       s.filters.toJson(),
-      const Filters(without: {Mode.bus}, maxTransfers: 1, margin: 5, maxWalk: 10, pace: 1.3).toJson(),
+      const Filters(without: {Mode.bus}, maxTransfers: 1, margin: 5, maxWalk: 15, pace: 1.3).toJson(),
     );
     expect(s.followed!.journey.rebind(Phone.data.table)!.rides.first.run, way.rides.first.run);
     expect(s.followed!.missed, 0);
@@ -60,7 +63,26 @@ void main() {
     expect(s.camera, (49.01, 8.4, 15.5));
     expect(s.isNew, isFalse);
     expect(s.stations, const [b, a]);
-    expect(s.hidden, {MapLayer.buses, MapLayer.unsure});
+    expect(s.hidden, {MapLayer.unsure});
+    expect(s.hiddenModes, {Mode.bus, Mode.tram, Mode.subway, Mode.suburban});
+    expect(s.ticketOnly, isTrue);
+    // As 0.16.4 wrote it.
+    final old = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>
+      ..remove('hiddenModes')
+      ..['hidden'] = ['buses', 'streets']
+      ..['filters'] = {
+        'without': ['tram', 'suburban'],
+        'maxWalk': 20,
+      };
+    file.writeAsStringSync(jsonEncode(old));
+    final before = Store(file)..load();
+    expect(before.hidden, {MapLayer.streets});
+    expect(before.hiddenModes, {Mode.bus});
+    expect(before.filters.without, ModeGroup.city.modes);
+    expect(before.filters.maxWalk, Filters.anyWalk);
+    Filters read(Object without, int walk) => Filters.fromJson({'without': without, 'maxWalk': walk});
+    expect(read(['tram'], 10).without, isEmpty);
+    expect(read(['tram'], 10).maxWalk, 15);
 
     file.writeAsStringSync('{"trips": [');
     expect((Store(file)..load()).trips, isEmpty);

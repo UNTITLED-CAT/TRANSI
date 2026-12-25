@@ -658,7 +658,7 @@ class AppModel extends ChangeNotifier {
       east,
       south,
       missing,
-      traffic: store.mapBoards || !store.hidden.contains(MapLayer.vehicles),
+      traffic: store.mapBoards || store.showsVehicles,
       every: liveMode == LiveMode.full ? math.max(60, store.live.every(wifi: wifi)) : null,
     );
   }
@@ -809,6 +809,19 @@ class AppModel extends ChangeNotifier {
 
   void showLayer(MapLayer layer, {required bool on}) {
     on ? store.hidden.remove(layer) : store.hidden.add(layer);
+    _keep();
+  }
+
+  /// Shows these kinds of transport on the map, or takes them off it. As in the filters, asking for
+  /// long-distance trains takes the Deutschlandticket away.
+  void showModes(Iterable<Mode> modes, {required bool on}) {
+    on ? store.hiddenModes.removeAll(modes) : store.hiddenModes.addAll(modes);
+    if (on && modes.contains(Mode.longDistance)) store.ticketOnly = false;
+    _keep();
+  }
+
+  void showTicketOnly(bool on) {
+    store.ticketOnly = on;
     _keep();
   }
 
