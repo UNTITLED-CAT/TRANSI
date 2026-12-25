@@ -58,7 +58,7 @@ class HomeView extends View {
   const HomeView();
 
   @override
-  double get height => Shell.full;
+  bool get ownBack => true;
 
   @override
   Widget panel() => const HomePanel();
@@ -205,6 +205,26 @@ class _Entry {
   Object? aimed;
 }
 
+/// The panel of one section. Each has its own, at its own height: a change of section moves nothing.
+class _Dock {
+  _Dock(double start) : extent = ValueNotifier(start);
+
+  final sheet = DraggableScrollableController();
+
+  /// How high the panel stands, also before it has moved for the first time.
+  final ValueNotifier<double> extent;
+  ScrollController? scroll;
+
+  /// The lowest height of the panel, as a share of the screen.
+  double line = Shell.line;
+
+  /// The view that it was found for.
+  _Entry? lined;
+
+  /// The panel is as low as it goes.
+  bool get isLow => extent.value <= line + .01;
+}
+
 /// The whole app: one map, one panel over it, and the menu. Every section of the menu has its
 /// own pile of views and keeps it while another one is on the screen.
 class Shell extends StatefulWidget {
@@ -236,20 +256,12 @@ class _ShellScope extends InheritedWidget {
 
 class ShellState extends State<Shell> {
   final _map = MapController();
-  final _sheet = DraggableScrollableController();
-  final _extent = ValueNotifier<double>(Shell.line);
+  final _docks = {for (final s in Section.values) s: _Dock(s.root.height)};
   final _piles = {
     for (final s in Section.values) s: [_Entry(s.root)],
   };
   Section _section = Section.map;
-  ScrollController? _scroll;
   Timer? _timer;
-
-  /// The lowest height of the panel, as a share of the screen.
-  double _line = Shell.line;
-
-  /// The view that it was found for.
-  _Entry? _lined;
 
   /// The next departures of the saved trips, for the list and for the bar over the menu.
   final nextRides = ValueNotifier<Map<SavedTrip, List<Journey>>>(const {});
@@ -263,6 +275,7 @@ class ShellState extends State<Shell> {
   /// The views of the present section, the visible one last.
   List<_Entry> get _views => _piles[_section]!;
   _Entry get _top => _views.last;
+  _Dock get _dock => _docks[_section]!;
 
   bool get _following => ModelScope.read(context).follower?.journey != null;
 
@@ -290,7 +303,7 @@ class ShellState extends State<Shell> {
     final trips = _piles[Section.trips]!, at = trips.indexWhere((e) => e.view is FollowedView);
     if (at > 0 && !_following) {
       trips.removeRange(at, trips.length);
-      if (_section == Section.trips) WidgetsBinding.instance.addPostFrameCallback((_) => _restore());
+      _settle(trips.last.height, trips.last.scroll ?? 0, section: Section.trips);
     }
     unawaited(_refresh());
   }
@@ -386,7 +399,10 @@ class ShellState extends State<Shell> {
     if (section != _section) {
       // The trips start with their list: the journey under way is a card in it.
       final trips = _piles[Section.trips]!, at = trips.indexWhere((e) => e.view is FollowedView);
-      if (section == Section.trips && at > 0) trips.removeRange(at, trips.length);
+      if (section == Section.trips && at > 0) {
+        trips.removeRange(at, trips.length);
+        _settle(trips.last.height, trips.last.scroll ?? 0, section: Section.trips, jump: true);
+      }
       return _switch(section, keep: true);
     }
     if (_views.length == 1) return _settle(null, 0);
@@ -394,21 +410,24 @@ class ShellState extends State<Shell> {
     _restore(move: false);
   }
 
+  /// The panel of a section is as it was left, and the map stays where it is.
   void _switch(Section section, {required bool keep}) {
     if (keep) _keep();
+    if (section != _section) _stow();
     setState(() => _section = section);
-    _restore(move: false);
     unawaited(_refresh());
   }
 
   /// Looks for a way in the section that is made for it. Without a goal it asks for one.
   void plan(PlaceRef? from, PlaceRef? to) {
     _keep();
+    final moved = _section != Section.route;
+    if (moved) _stow();
     _piles[Section.route]!
       ..removeRange(1, _piles[Section.route]!.length)
       ..add(_Entry(WaysView(from, to)));
     setState(() => _section = Section.route);
-    _settle(null, 0);
+    _settle(null, 0, jump: moved);
   }
 
   /// Follows a journey and shows it where it lives from now on.
@@ -424,7 +443,9 @@ class ShellState extends State<Shell> {
       _piles[s]!.removeRange(1, _piles[s]!.length);
     }
     _piles[Section.trips]!.add(_Entry(const FollowedView()));
+    final moved = _section != Section.trips;
     _switch(Section.trips, keep: false);
+    _settle(null, 0, jump: moved);
   }
 
   /// Leads to the journey under way.
@@ -432,18 +453,30 @@ class ShellState extends State<Shell> {
     if (!_following) return;
     if (_top.view is! FollowedView) _keep();
     final trips = _piles[Section.trips]!, at = trips.indexWhere((e) => e.view is FollowedView);
+    final had = trips.length;
     trips.removeRange(at > 0 ? at + 1 : 1, trips.length);
     if (at < 1) trips.add(_Entry(const FollowedView()));
+    final moved = _section != Section.trips, changed = at < 1 || trips.length != had;
     _switch(Section.trips, keep: false);
+    if (changed) _settle(at < 1 ? null : trips.last.height, trips.last.scroll ?? 0, jump: moved);
   }
 
   void _keep() {
     if (_section == Section.map) _tripSeen = true;
     _top
       // The lowest height may be another one next time, and the map starts with its stations out of sight.
-      ..height = _top.view is MapView || _isLow && _top.fold == null ? null : _extent.value
-      ..scroll = _scroll?.hasClients ?? false ? _scroll!.offset : 0
+      ..height = _top.view is MapView || _dock.isLow && _top.fold == null ? null : _dock.extent.value
+      ..scroll = _dock.scroll?.hasClients ?? false ? _dock.scroll!.offset : 0
       ..camera = _map.camera;
+  }
+
+  /// Sets the panel of the section that is left the way it is to be found again. The map starts
+  /// with its stations out of sight.
+  void _stow() {
+    final d = _dock;
+    if (!d.sheet.isAttached || !(_top.view is MapView || d.isLow && _top.fold == null)) return;
+    d.sheet.jumpTo(_heightOf(_top.view, d).clamp(d.line, Shell.full));
+    if (d.scroll?.hasClients ?? false) d.scroll!.jumpTo(0);
   }
 
   void _restore({bool move = true}) {
@@ -455,15 +488,15 @@ class ShellState extends State<Shell> {
     _aim(e);
   }
 
-  /// The panel is as low as it goes.
-  bool get _isLow => _extent.value <= _line + .01;
-
   /// A touch of the handle does what pulling it does.
-  void _toggle() => _settle(_isLow ? math.max(Shell.half, _heightOf(_top.view)) : _line, 0);
+  void _toggle() => _settle(_dock.isLow ? math.max(Shell.half, _heightOf(_top.view)) : _dock.line, 0);
+
+  /// The panel on the screen is as low as it goes.
+  bool get isLow => _dock.isLow;
 
   /// Shows what is below the fold again.
   void unfold(BuildContext context) {
-    if (_entryOf(context) == _top && _isLow) _settle(null, 0);
+    if (_entryOf(context) == _top && _dock.isLow) _settle(null, 0);
   }
 
   /// A panel says how much of it stays when it is pulled down: everything below that is cut off.
@@ -473,25 +506,27 @@ class ShellState extends State<Shell> {
     setState(() => entry.fold = height);
   }
 
-  double _heightOf(View view) => view.height == Shell.line ? _line : view.height;
+  double _heightOf(View view, [_Dock? dock]) => view.height == Shell.line ? (dock ?? _dock).line : view.height;
 
-  /// Null is the height at which the view on top opens.
-  void _settle(double? height, double scroll) {
+  /// Null is the height at which the view on top opens. A panel that is not seen is there at once,
+  /// and so is one with [jump].
+  void _settle(double? height, double scroll, {Section? section, bool jump = false}) {
+    final of = section ?? _section;
     // A touch alone draws no frame.
     SchedulerBinding.instance
       ..scheduleFrame()
       ..addPostFrameCallback((_) {
-        if (!mounted || !_sheet.isAttached) return;
+        final d = _docks[of]!;
+        if (!mounted || !d.sheet.isAttached) return;
         // Another lowest height moves the panel without a word.
-        _extent.value = _sheet.size;
-        unawaited(
-          _sheet.animateTo(
-            (height ?? _heightOf(_top.view)).clamp(_line, Shell.full),
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOut,
-          ),
-        );
-        if (_scroll?.hasClients ?? false) _scroll!.jumpTo(scroll.clamp(0, _scroll!.position.maxScrollExtent));
+        d.extent.value = d.sheet.size;
+        final to = (height ?? _heightOf(_piles[of]!.last.view, d)).clamp(d.line, Shell.full);
+        if (jump || of != _section) {
+          d.sheet.jumpTo(to);
+        } else {
+          unawaited(d.sheet.animateTo(to, duration: const Duration(milliseconds: 220), curve: Curves.easeOut));
+        }
+        if (d.scroll?.hasClients ?? false) d.scroll!.jumpTo(scroll.clamp(0, d.scroll!.position.maxScrollExtent));
       });
   }
 
@@ -549,7 +584,7 @@ class ShellState extends State<Shell> {
 
   /// Shows the panel of [context] from its beginning, when something new stands there.
   void toTop(BuildContext context) {
-    if (isTop(context)) _settle(math.max(_extent.value, Shell.half), 0);
+    if (isTop(context)) _settle(math.max(_dock.extent.value, Shell.half), 0);
   }
 
   void say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -565,7 +600,7 @@ class ShellState extends State<Shell> {
     final p = await here();
     if (p == null || !mounted) return;
     final zoom = _map.camera.zoom < 15 ? 15.0 : _map.camera.zoom, size = _map.camera.nonRotatedSize;
-    _map.move(LatLng(p.lat, p.lon), zoom, offset: Offset(0, -size.height * _extent.value / 2));
+    _map.move(LatLng(p.lat, p.lon), zoom, offset: Offset(0, -size.height * _dock.extent.value / 2));
   }
 
   void _layers() => unawaited(
@@ -581,20 +616,20 @@ class ShellState extends State<Shell> {
     final m = ModelScope.read(context), on = !m.store.mapBoards;
     m.setMapBoards(on);
     // The boards need room.
-    if (on && _top.view is MapView && _extent.value > _line + .02) _settle(_line, 0);
+    if (on && _top.view is MapView && _dock.extent.value > _dock.line + .02) _settle(_dock.line, 0);
   }
 
   // The bar over the menu -----------------------------------------------------------------
 
   /// The next step of the journey, wherever its ribbon is not seen. Without a journey the
   /// nearest trip of those that are made often, as long as the map is on the screen.
-  Widget? _bar(BuildContext context) {
-    final m = ModelScope.of(context);
+  Widget? _bar(BuildContext context, Section section) {
+    final m = ModelScope.of(context), top = _piles[section]!.last;
     if (m.follower case final f?) {
-      if (_top.view is FollowedView || _top.view is HomeView && m.status != null) return null;
+      if (top.view is FollowedView || top.view is HomeView && m.status != null) return null;
       return JourneyBar(m.status, onTap: f.journey == null ? m.stopFollowing : toFollowed);
     }
-    if (_section != Section.map || _top.view is RunView || _top.view is FarRunView) return null;
+    if (section != Section.map || top.view is RunView || top.view is FarRunView) return null;
     final mode = m.store.tripBar;
     if (mode == TripBarMode.never || mode == _tripClosed || mode == TripBarMode.once && _tripSeen) return null;
     if (!m.store.trips.any((t) => m.covers(t.from, t.to))) return null;
@@ -647,23 +682,31 @@ class ShellState extends State<Shell> {
   static Widget _icon(Section s, Widget icon, bool following) =>
       s == Section.trips && following ? Badge(backgroundColor: Hue.accent, smallSize: 9, child: icon) : icon;
 
-  Widget _body(BuildContext context, double height) {
-    final m = ModelScope.of(context), top = _top, safe = MediaQuery.paddingOf(context).top;
-    final bar = _bar(context), barHeight = _barHeight(context, bar);
-    // The lowest height depends on the bar, and on what the panel wants to keep in sight.
-    final line = (((top.fold ?? MapPanel.height) + barHeight) / height).clamp(.1, .58);
-    if ((line - _line).abs() > .001) {
-      final low = (top.view is MapView || top == _lined) && _isLow, starts = !_sheet.isAttached;
-      _line = line;
+  /// The lowest height depends on the bar, and on what the panel wants to keep in sight.
+  void _findLine(BuildContext context, Section section, double height) {
+    final d = _docks[section]!, top = _piles[section]!.last;
+    final bar = _barHeight(context, _bar(context, section));
+    final line = (((top.fold ?? MapPanel.height) + bar) / height).clamp(.1, .58);
+    if ((line - d.line).abs() > .001) {
+      final low = (top.view is MapView || top == d.lined) && d.isLow, starts = !d.sheet.isAttached;
+      d.line = line;
       if (low) {
-        _settle(line, 0);
+        _settle(line, 0, section: section);
         // The panel says nothing by itself when it only starts at another height.
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && (starts || _extent.value < line)) _extent.value = line;
+          if (mounted && (starts || d.extent.value < line)) d.extent.value = line;
         });
       }
     }
-    _lined = top;
+    d.lined = top;
+  }
+
+  Widget _body(BuildContext context, double height) {
+    final m = ModelScope.of(context), top = _top, safe = MediaQuery.paddingOf(context).top;
+    final bar = _bar(context, _section), barHeight = _barHeight(context, bar);
+    for (final s in Section.values) {
+      _findLine(context, s, height);
+    }
     return Stack(
       children: [
         Positioned.fill(
@@ -674,7 +717,7 @@ class ShellState extends State<Shell> {
               show: show,
               covered: top.view.full ? Shell.half : _heightOf(top.view),
               boards: m.store.mapBoards && !show.alone && !top.view.full,
-              idle: () => _extent.value > .9,
+              idle: () => _dock.extent.value > .9,
               resting: () => _top.view is MapView,
               onStop: (p) {
                 if (top.view case StationView(:final place) when place == p) return;
@@ -739,18 +782,26 @@ class ShellState extends State<Shell> {
         ),
         if (top.view is MapView || top.view is StationView)
           ValueListenableBuilder(
-            valueListenable: _extent,
+            valueListenable: _dock.extent,
             builder: (context, extent, child) =>
                 Positioned(left: 14, bottom: extent * height + 14, child: extent > .72 ? const SizedBox() : child!),
             child: ExpressPill(on: m.store.mapBoards, onTap: _express),
           ),
-        NotificationListener<DraggableScrollableNotification>(
-          onNotification: (n) {
-            _extent.value = n.extent;
-            return false;
-          },
-          child: _panels(barHeight),
-        ),
+        for (final s in Section.values)
+          Offstage(
+            key: ValueKey(s),
+            offstage: s != _section,
+            child: TickerMode(
+              enabled: s == _section,
+              child: NotificationListener<DraggableScrollableNotification>(
+                onNotification: (n) {
+                  _docks[s]!.extent.value = n.extent;
+                  return false;
+                },
+                child: _panels(s, _barHeight(context, _bar(context, s))),
+              ),
+            ),
+          ),
         Align(
           alignment: Alignment.bottomCenter,
           child: Column(
@@ -780,21 +831,22 @@ class ShellState extends State<Shell> {
 
   /// The buttons on the map go when the panel is over it, as in a full one that is pulled up.
   Widget _whileMapSeen({required Widget child}) => ValueListenableBuilder(
-    valueListenable: _extent,
+    valueListenable: _dock.extent,
     builder: (context, extent, child) =>
         extent > .72 || _top.view.full && _top.fold == null ? const SizedBox.shrink() : child!,
     child: child,
   );
 
-  Widget _panels(double barHeight) => DraggableScrollableSheet(
-    controller: _sheet,
-    initialChildSize: _line,
-    minChildSize: _line,
+  Widget _panels(Section section, double barHeight) => DraggableScrollableSheet(
+    controller: _docks[section]!.sheet,
+    // It stands at the height of its start before it is seen for the first time.
+    initialChildSize: section.root.height == Shell.line ? _docks[section]!.line : section.root.height,
+    minChildSize: _docks[section]!.line,
     maxChildSize: Shell.full,
     snap: true,
     snapSizes: const [Shell.half],
     builder: (context, scroll) {
-      _scroll = scroll;
+      _docks[section]!.scroll = scroll;
       return Material(
         color: Colors.white,
         elevation: 10,
@@ -826,14 +878,14 @@ class ShellState extends State<Shell> {
                 ),
               ),
               // The views below stay as they were, so that the way back changes nothing.
-              for (final e in _piles.values.expand((pile) => pile))
+              for (final e in _piles[section]!)
                 _Slot(
                   e,
                   key: e.key,
                   child: Offstage(
-                    offstage: e != _top,
+                    offstage: e != _piles[section]!.last,
                     child: TickerMode(
-                      enabled: e == _top,
+                      enabled: e == _piles[section]!.last,
                       child: ValueListenableBuilder(
                         valueListenable: e.footer,
                         builder: (context, footer, child) => Padding(
