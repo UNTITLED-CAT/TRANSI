@@ -11,7 +11,7 @@ import 'packs.dart';
 import 'system.dart';
 
 /// The version of this app, as in pubspec.yaml.
-const appVersion = '0.16.5';
+const appVersion = '0.16.6';
 
 /// A version that can be downloaded.
 class Release {

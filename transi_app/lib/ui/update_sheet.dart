@@ -82,10 +82,13 @@ class UpdateSheet extends StatelessWidget {
             const SizedBox(height: 8),
             FilledButton(
               onPressed: loading ? null : () => unawaited(m.installUpdate()),
-              child: Text(
-                loading
-                    ? 'Загружаю: ${(m.updates.progress * 100).floor()}%'
-                    : 'Скачать и установить, ${sizeText(release.file.size)}',
+              child: ListenableBuilder(
+                listenable: m.arrived,
+                builder: (_, _) => Text(
+                  loading
+                      ? 'Загружаю: ${(m.updates.progress * 100).floor()}%'
+                      : 'Скачать и установить, ${sizeText(release.file.size)}',
+                ),
               ),
             ),
             TextButton(

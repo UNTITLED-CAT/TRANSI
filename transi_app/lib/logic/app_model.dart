@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -47,8 +46,9 @@ class AppModel extends ChangeNotifier {
     List<CellBytes> joined = const [],
     this.reopen,
     Updates? updates,
+    PlaceIndex? index,
   }) : updates = updates ?? Updates.of(store.file.parent),
-       index = PlaceIndex(data.table),
+       index = index ?? PlaceIndex(data.table),
        _usage = Usage.ofApp(store.file.parent),
        news = News.of(store.file.parent) {
     for (final c in joined) {
@@ -223,6 +223,10 @@ class AppModel extends ChangeNotifier {
   /// What is being downloaded, and how much of it is there.
   (String id, double share)? downloading;
 
+  /// How much has arrived of a region or of a new version, in percent. It changes many times a second,
+  /// so only what shows it is told, not every screen.
+  final arrived = ValueNotifier<int>(0);
+
   /// The last day of the timetable is close, or over.
   bool get isEnding => table.validity.$2 - now() < 3 * 86400;
 
@@ -258,11 +262,17 @@ class AppModel extends ChangeNotifier {
     return true;
   }
 
-  Future<void> installUpdate() => updates.install(
-    onChange: () {
-      if (!_gone) notifyListeners();
-    },
-  );
+  Future<void> installUpdate() {
+    var state = updates.state;
+    return updates.install(
+      onChange: () {
+        arrived.value = (updates.progress * 100).floor();
+        if (_gone || state == updates.state) return;
+        state = updates.state;
+        notifyListeners();
+      },
+    );
+  }
 
   void putOffUpdate() {
     store.updateLater = updates.next?.version;
@@ -307,13 +317,12 @@ class AppModel extends ChangeNotifier {
   Future<bool> install(RegionInfo r) async {
     if (downloading != null) return false;
     void tell(double share) {
-      // With every piece that arrives would be hundreds of times a second.
-      if (downloading case (_, final last) when (last * 100).floor() == (share * 100).floor()) return;
       downloading = (r.id, share);
-      notifyListeners();
+      arrived.value = (share * 100).floor();
     }
 
     tell(0);
+    notifyListeners();
     final done = await packs.install(r, later: r.id == info.id, progress: tell);
     downloading = null;
     notifyListeners();
@@ -594,7 +603,7 @@ class AppModel extends ChangeNotifier {
     if (table.tripIds.length > mostTrips) return _renew();
     try {
       // The screen first: whatever the engine finds then is known here.
-      final (whole, places) = await _build(base!.pack, base!.shapes, [..._joined.values, ...found]);
+      final (whole, places) = await RegionData.open(base!.pack, base!.shapes, [..._joined.values, ...found]);
       if (_gone) return;
       data = whole;
       index = places;
@@ -614,13 +623,6 @@ class AppModel extends ChangeNotifier {
     if (store.followed case final f? when !f.isFar && follower?.journey == null) _follow(f);
     if (!_gone) notifyListeners();
   }
-
-  static Future<(RegionData, PlaceIndex)> _build(Uint8List pack, Uint8List shapes, List<CellBytes> cells) =>
-      Isolate.run(() {
-        final data = RegionData.parse(pack, shapes).join(cells);
-        data.table.prepare();
-        return (data, PlaceIndex(data.table));
-      });
 
   static bool Function(Engine) _join(List<CellBytes> cells) => (e) {
     e.join(cells);

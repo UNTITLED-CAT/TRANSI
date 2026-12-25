@@ -133,6 +133,27 @@ class PlaceIndex {
 
   final Timetable table;
   final places = <Place>[];
+
+  /// The numbers of the places from south to north.
+  late final _bySouth = List.generate(places.length, (i) => i)..sort((a, b) => places[a].lat.compareTo(places[b].lat));
+
+  /// The places less than so many [metres] away, in the order of [places].
+  List<Place> near(double lat, double lon, double metres) {
+    // A degree is 111 km. A little more does no harm: the distance decides.
+    final reach = metres / 110000;
+    var a = 0, b = _bySouth.length;
+    while (a < b) {
+      final mid = (a + b) >> 1;
+      places[_bySouth[mid]].lat < lat - reach ? a = mid + 1 : b = mid;
+    }
+    final found = <int>[];
+    for (; a < _bySouth.length && places[_bySouth[a]].lat <= lat + reach; a++) {
+      final p = places[_bySouth[a]];
+      if (distance(p.lat, p.lon, lat, lon) < metres) found.add(_bySouth[a]);
+    }
+    return [for (final i in found..sort()) places[i]];
+  }
+
   final _names = <Set<String>>[];
 
   /// The words of each name, and all of them as one at the end.

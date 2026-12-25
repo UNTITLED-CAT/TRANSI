@@ -209,7 +209,10 @@ class _Download extends StatelessWidget {
   final ValueChanged<RegionInfo> onTap;
 
   @override
-  Widget build(BuildContext context) => switch (model.downloading) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: model.arrived, builder: (context, _) => _button(context));
+
+  Widget _button(BuildContext context) => switch (model.downloading) {
     (final id, final share) when id == region.id => SizedBox(
       width: 110,
       child: Column(
