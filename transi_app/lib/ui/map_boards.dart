@@ -1,5 +1,4 @@
 import 'package:flutter/scheduler.dart';
-import 'package:transit_core/transit_core.dart' show Departure;
 import 'package:material_ui/material_ui.dart';
 
 import '../logic/boards.dart';
@@ -249,14 +248,9 @@ class BoardCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = ModelScope.of(context), directions = m.directions(place), letters = m.store.express.letters;
-    String letter(Departure d) => switch (directions.side(d.line, d.headsign)) {
-      final side? => letters.of(side),
-      null => '',
-    };
     return Semantics(
       button: true,
-      label: '${shortName(place.name)}. ${rows.map(_spoken).join(', ')}',
+      label: '${shortName(place.name)}. ${rows.map(BoardLine.spoken).join(', ')}',
       excludeSemantics: true,
       onTap: onTap,
       child: MediaQuery.withNoTextScaling(
@@ -279,7 +273,7 @@ class BoardCard extends StatelessWidget {
                     right: 6 * scale,
                     top: (MapBoard.edge + i * MapBoard.line) * scale,
                     height: MapBoard.line * scale,
-                    child: _Appearing(glide, child: _row(r, letter(r.departure))),
+                    child: _Appearing(glide, child: BoardLine(place, r, scale)),
                   ),
               ],
             ),
@@ -288,42 +282,58 @@ class BoardCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One departure as the express mode writes it: the line, one letter for where it goes, and the
+/// minutes until it leaves, in a colour that tells how sure they are.
+class BoardLine extends StatelessWidget {
+  const BoardLine(this.place, this.row, this.scale, {super.key});
+
+  final PlaceRef place;
+  final BoardRow row;
+  final double scale;
 
   static int _minutes(BoardRow r) => (r.time - now()).clamp(0, 1 << 30) ~/ 60;
 
-  static String _spoken(BoardRow r) =>
+  /// The departure as it is read out.
+  static String spoken(BoardRow r) =>
       '${r.departure.line.name} ${shortName(r.departure.headsign)} '
       '${r.cancelled ? 'отменён' : (_minutes(r) == 0 ? 'сейчас' : 'через ${minutes(r.time - now())}')}';
 
   static Color _ink(BoardRow r) =>
       r.cancelled ? Hue.badText : (!r.live ? Hue.soft : (r.delay >= 60 ? Hue.late : Hue.good));
 
-  Widget _row(BoardRow r, String letter) => Row(
-    children: [
-      SizedBox(
-        width: 34 * scale,
-        height: 16 * scale,
-        child: LineBox(r.departure.line, size: 11.5 * scale),
-      ),
-      SizedBox(
-        width: 18 * scale,
-        child: Text(
-          letter,
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12.5 * scale, color: Hue.text),
+  @override
+  Widget build(BuildContext context) {
+    final m = ModelScope.of(context), d = row.departure;
+    final side = m.directions(place).side(d.line, d.headsign);
+    return Row(
+      children: [
+        SizedBox(
+          width: 34 * scale,
+          height: 16 * scale,
+          child: LineBox(d.line, size: 11.5 * scale),
         ),
-      ),
-      Expanded(
-        child: Text(
-          r.cancelled ? '×' : '${_minutes(r)}',
-          textAlign: TextAlign.right,
-          maxLines: 1,
-          softWrap: false,
-          style: TextStyle(fontSize: 14 * scale, fontWeight: FontWeight.w700, color: _ink(r)),
+        SizedBox(
+          width: 18 * scale,
+          child: Text(
+            side == null ? '' : m.store.express.letters.of(side),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5 * scale, color: Hue.text),
+          ),
         ),
-      ),
-    ],
-  );
+        Expanded(
+          child: Text(
+            row.cancelled ? '×' : '${_minutes(row)}',
+            textAlign: TextAlign.right,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(fontSize: 14 * scale, fontWeight: FontWeight.w700, color: _ink(row)),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _Appearing extends StatelessWidget {

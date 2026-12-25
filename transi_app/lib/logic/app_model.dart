@@ -425,7 +425,8 @@ class AppModel extends ChangeNotifier {
 
   /// The next departures of several places at once, for the map. Where the delays of the
   /// region are not at hand, the first [ask] places are asked for online, once a minute each.
-  Future<List<List<BoardRow>>> mapBoards(List<PlaceRef> places, {int ask = 0}) async {
+  /// [rows] departures of each, within so many minutes: without them as the express mode is set.
+  Future<List<List<BoardRow>>> mapBoards(List<PlaceRef> places, {int ask = 0, int? rows, int? within}) async {
     // A few more than are shown: with delays from online the order changes.
     final t = now(), look = store.express, far = [for (final p in places) beyond?.rows(p)];
     // What only the internet knows has its departures already.
@@ -434,7 +435,7 @@ class AppModel extends ChangeNotifier {
       for (final (i, p) in all.indexed)
         if (far[i] == null) p,
     ];
-    final own = places.isEmpty ? const <List<Departure>>[] : await engine.ask(_boards(places, t, look.rows + 5));
+    final own = places.isEmpty ? const <List<Departure>>[] : await engine.ask(_boards(places, t, (rows ?? look.rows) + 5));
     if (!region.isFresh(t) && liveMode == LiveMode.full) {
       await Future.wait([
         for (final p in places.take(ask))
@@ -453,7 +454,10 @@ class AppModel extends ChangeNotifier {
     }
     return [
       for (final (i, p) in all.indexed)
-        (far[i] ?? rowsOf[p]!).where((r) => r.time >= t - 20 && r.time < t + look.within * 60).take(look.rows).toList(),
+        (far[i] ?? rowsOf[p]!)
+            .where((r) => r.time >= t - 20 && r.time < t + (within ?? look.within) * 60)
+            .take(rows ?? look.rows)
+            .toList(),
     ];
   }
 

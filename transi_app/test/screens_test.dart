@@ -7,6 +7,7 @@ import 'package:transi/logic/clock.dart' as clock;
 import 'package:transi/logic/data.dart';
 import 'package:transi/logic/settings.dart';
 import 'package:transi/ui/filters_sheet.dart';
+import 'package:transi/ui/map_boards.dart';
 import 'package:transi/ui/map_layers.dart';
 import 'package:transi/ui/over_map.dart';
 import 'package:transi/ui/panels/home_panel.dart';
@@ -466,6 +467,37 @@ void main() {
     await s.tap(find.byTooltip('Дата и время'));
     await s.tap('Ехать сейчас');
     expect(find.textContaining(RegExp(r'^к \d\d:\d\d$')), findsNothing);
+    await s.close();
+  });
+
+  testWidgets('a change of section moves no panel', (tester) async {
+    final s = await Phone.open(tester, evening, prepare: (s) => s.stations = [ebert]);
+    final handle = find.byKey(Shell.handle);
+    final heights = <String, double>{};
+    for (final name in ['Маршрут', 'Поездки', 'Карта', 'Поездки', 'Маршрут', 'Карта']) {
+      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(name)));
+      await tester.pump();
+      final first = tester.getTopLeft(handle).dy;
+      // The button over the map stands where it belongs from the first frame on.
+      double? pill() => name == 'Карта' ? tester.getTopLeft(find.byType(ExpressPill)).dy : null;
+      final button = pill();
+      await s.settle();
+      expect(pill(), button);
+      expect(tester.getTopLeft(handle).dy, first, reason: name);
+      expect(heights.putIfAbsent(name, () => first), first, reason: name);
+    }
+    expect(heights['Поездки'], heights['Маршрут']);
+    await s.close();
+  });
+
+  testWidgets('a station with a star is a card with its next departures', (tester) async {
+    final s = await Phone.open(tester, evening, prepare: (s) => s.stations = [ebert]);
+    await tester.drag(find.byKey(Shell.handle), const Offset(0, -500));
+    await s.settle();
+    final card = find.ancestor(of: star, matching: find.byType(InkWell));
+    expect(tester.getSize(card.first).width, greaterThan(tester.getSize(find.byType(MapPanel)).width - 4));
+    expect(find.descendant(of: card.first, matching: find.byType(BoardLine)), findsNWidgets(4));
+    await s.shot('01-cards');
     await s.close();
   });
 
