@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:transit_core/transit_core.dart';
 
 import '../logic/data.dart';
 import '../logic/words.dart';
@@ -117,35 +116,36 @@ class TileRow extends StatelessWidget {
   );
 }
 
-/// A tile for every kind of transport.
+/// A tile for every kind of transport, and one for the Deutschlandticket.
 class ModeTiles extends StatelessWidget {
-  const ModeTiles({required this.isOn, required this.onChanged, super.key});
+  const ModeTiles({
+    required this.isOn,
+    required this.onChanged,
+    required this.ticket,
+    required this.onTicket,
+    super.key,
+  });
 
-  final bool Function(Mode) isOn;
-  final void Function(Mode mode, bool on) onChanged;
+  final bool Function(ModeGroup) isOn;
+  final void Function(ModeGroup group, bool on) onChanged;
+  final bool ticket;
+  final ValueChanged<bool> onTicket;
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      for (var i = 0; i < mainModes.length; i += 3)
-        TileRow([
-          for (final mode in mainModes.skip(i).take(3))
-            ToggleTile(
-              icon: _iconOf(mode),
-              label: modeName(mode),
-              on: isOn(mode),
-              onChanged: (on) => onChanged(mode, on),
-            ),
-        ]),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final tiles = [
+      for (final g in ModeGroup.values)
+        ToggleTile(icon: _iconOf(g), label: groupName(g), on: isOn(g), onChanged: (on) => onChanged(g, on)),
+      ToggleTile(icon: Icons.confirmation_number_outlined, label: 'DTICKET', on: ticket, onChanged: onTicket),
+    ];
+    return Column(children: [for (var i = 0; i < tiles.length; i += 3) TileRow(tiles.skip(i).take(3).toList())]);
+  }
 
-  static IconData _iconOf(Mode mode) => switch (mode) {
-    Mode.tram => Icons.tram,
-    Mode.subway => Icons.directions_subway,
-    Mode.suburban => Icons.directions_transit,
-    Mode.bus => Icons.directions_bus,
-    Mode.longDistance => Icons.train,
-    _ => Icons.directions_railway,
+  static IconData _iconOf(ModeGroup g) => switch (g) {
+    ModeGroup.city => Icons.tram,
+    ModeGroup.bus => Icons.directions_bus,
+    ModeGroup.regional => Icons.directions_railway,
+    ModeGroup.longDistance => Icons.train,
+    ModeGroup.rest => Icons.directions_boat,
   };
 }

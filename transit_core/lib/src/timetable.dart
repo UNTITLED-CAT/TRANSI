@@ -15,7 +15,7 @@ enum Mode {
   /// RE, RB, MEX and the like. The Deutschlandticket is valid.
   regional,
 
-  /// ICE, IC, EC, night trains, TGV, Flixtrain. The Deutschlandticket is not valid.
+  /// ICE, IC, EC, night trains, TGV, Flixtrain, and coaches between cities. The Deutschlandticket is not valid.
   longDistance,
   bus,
   ferry,
@@ -38,7 +38,8 @@ class Line {
     1 || 400 || 401 || 402 => Mode.subway,
     109 => Mode.suburban,
     2 || >= 100 && < 200 => _train(),
-    3 || >= 700 && < 800 => Mode.bus,
+    >= 200 && < 300 => Mode.longDistance,
+    3 || >= 700 && < 800 => operator.contains('Flix') ? Mode.longDistance : Mode.bus,
     4 || 1000 || 1200 => Mode.ferry,
     _ => Mode.other,
   };

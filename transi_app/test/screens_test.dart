@@ -369,25 +369,27 @@ void main() {
 
     await s.tap(find.byTooltip('Фильтры'));
     await s.shot('10-filters');
-    await s.tap('Deutschlandticket');
+    await s.tap('DTICKET');
     expect(s.model.filters.options.avoid, {Mode.longDistance});
     // The trains that the ticket rules out take it away when they are asked for.
     await s.tap('ICE и IC');
     expect(s.model.filters.count, 0);
-    await s.tap('Deutschlandticket');
+    await s.tap('DTICKET');
     // One kind of transport always stays.
-    for (final name in ['Трамвай', 'Метро', 'S-Bahn', 'Автобус', 'RE и RB']) {
+    for (final name in ['ЛРТ', 'Автобус', 'RE и RB', 'Остальное']) {
       await s.tap(find.descendant(of: find.byType(ModeTiles), matching: find.text(name)));
     }
-    expect(s.model.filters.options.avoid, hasLength(mainModes.length - 1));
+    expect(ModeGroup.values.where(s.model.filters.uses), [ModeGroup.rest]);
     await s.tap('Сбросить');
     expect(s.model.filters.count, 0);
-    await s.tap('Deutschlandticket');
+    await s.tap('DTICKET');
     await s.tap('+5');
+    await s.tap('15');
+    expect(s.model.filters.options.maxWalk, 900);
     await s.shot('10-filters-on');
     await s.swipeBack();
     expect(find.byType(FiltersSheet), findsNothing);
-    expect(find.byTooltip('Фильтры: 2'), findsOneWidget);
+    expect(find.byTooltip('Фильтры: 3'), findsOneWidget);
     expect(ice, findsNothing);
     await s.close();
   });
@@ -510,14 +512,16 @@ void main() {
     await s.tap(find.byTooltip('Слои карты'));
     await s.shot('13-layers');
     Set<Mode> modes() => {for (final v in s.scene.shown) v.line.mode};
-    expect(modes(), contains(Mode.tram));
-    await s.tap('Трамвай');
-    expect(modes(), isNotEmpty);
-    expect(modes(), isNot(contains(Mode.tram)));
+    expect(modes(), containsAll([Mode.tram, Mode.suburban]));
+    await s.tap('ЛРТ');
+    expect(modes().intersection(ModeGroup.city.modes), isEmpty);
+    await s.tap('DTICKET');
+    expect((s.model.store.shows(Mode.longDistance), s.model.store.shows(Mode.regional)), (false, true));
     await s.shot('13-layers-no-trams');
     await s.tap('Скрыть весь');
     expect(vehicles(), 0);
     await s.tap('Показать весь');
+    expect(Mode.values.every(s.model.store.shows), isTrue);
     expect(vehicles(), greaterThan(5));
     await s.tap('Без живых данных');
     expect(vehicles(), 0);

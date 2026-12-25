@@ -39,20 +39,17 @@ class FiltersSheet extends StatelessWidget {
           ? null
           : TextButton(onPressed: () => m.setFilters(f.cleared()), child: const Text('Сбросить')),
       children: [
-        TileRow([
-          ToggleTile(
-            icon: Icons.confirmation_number_outlined,
-            label: 'Deutschlandticket',
-            on: f.deutschlandticket,
-            onChanged: (on) => m.setFilters(f.copyWith(deutschlandticket: on)),
-          ),
-        ]),
         ModeTiles(
-          isOn: (mode) => !f.options.avoid.contains(mode),
-          onChanged: (mode, on) {
-            final next = f.withMode(mode, on: on);
+          isOn: f.uses,
+          onChanged: (group, on) {
+            final next = f.withGroup(group, on: on);
             // Without any transport there would be nothing to find.
-            if (!next.options.avoid.containsAll(mainModes)) m.setFilters(next);
+            if (ModeGroup.values.any(next.uses)) m.setFilters(next);
+          },
+          ticket: f.deutschlandticket,
+          onTicket: (on) {
+            final next = f.copyWith(deutschlandticket: on);
+            if (ModeGroup.values.any(next.uses)) m.setFilters(next);
           },
         ),
         const SizedBox(height: 4),
@@ -70,7 +67,7 @@ class FiltersSheet extends StatelessWidget {
         ),
         _Choice(
           'Пешком, мин',
-          const {5: '5', 10: '10', 20: '20'},
+          const {5: '5', 15: '15', Filters.anyWalk: 'Все'},
           f.maxWalk,
           (n) => m.setFilters(f.copyWith(maxWalk: n)),
         ),

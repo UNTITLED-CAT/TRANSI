@@ -305,7 +305,7 @@ class _TransitMapState extends State<TransitMap> {
       final mode = v.line.mode;
       // Farther away only those from before would be there, in one place.
       if (Beyond.isFar(v.run) && zoom < m.beyondFrom) return false;
-      if (alone || !store.showsVehicles || store.hiddenModes.contains(mode)) return false;
+      if (alone || !store.shows(mode)) return false;
       if (store.hidden.contains(MapLayer.unsure) && !v.live) return false;
       if (mode == Mode.bus) return zoom >= look.busesFrom;
       return zoom >= look.railsFrom || mode == Mode.longDistance;

@@ -812,9 +812,16 @@ class AppModel extends ChangeNotifier {
     _keep();
   }
 
-  /// Shows these kinds of transport on the map, or takes them off it.
+  /// Shows these kinds of transport on the map, or takes them off it. As in the filters, asking for
+  /// long-distance trains takes the Deutschlandticket away.
   void showModes(Iterable<Mode> modes, {required bool on}) {
     on ? store.hiddenModes.removeAll(modes) : store.hiddenModes.addAll(modes);
+    if (on && modes.contains(Mode.longDistance)) store.ticketOnly = false;
+    _keep();
+  }
+
+  void showTicketOnly(bool on) {
+    store.ticketOnly = on;
     _keep();
   }
 

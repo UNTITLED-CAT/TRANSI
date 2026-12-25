@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:transit_core/transit_core.dart';
 
 import 'clock.dart';
+import 'data.dart';
 import 'follower.dart';
 import 'news.dart';
 
@@ -137,6 +138,14 @@ String modeName(Mode m) => switch (m) {
   Mode.bus => 'Автобус',
   Mode.ferry => 'Паром',
   Mode.other => 'Другое',
+};
+
+String groupName(ModeGroup g) => switch (g) {
+  ModeGroup.city => 'ЛРТ',
+  ModeGroup.bus => 'Автобус',
+  ModeGroup.regional => 'RE и RB',
+  ModeGroup.longDistance => 'ICE и IC',
+  ModeGroup.rest => 'Остальное',
 };
 
 String dayText(int time, int now) {

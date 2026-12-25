@@ -39,9 +39,9 @@ class SettingsPage extends StatelessWidget {
             'Карта и транспорт',
             !s.showsVehicles
                 ? 'Транспорт скрыт'
-                : s.hiddenModes.isEmpty
+                : Mode.values.every(s.shows)
                 ? 'Показан весь транспорт'
-                : 'Скрыто: ${mainModes.where(s.hiddenModes.contains).map(modeName).join(', ')}',
+                : 'Скрыто: ${ModeGroup.values.where((g) => !g.modes.any(s.shows)).map(groupName).join(', ')}',
             const _MapSettings(),
           ),
           group(

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:transit_core/transit_core.dart';
 
 import '../logic/data.dart';
 import 'parts.dart';
@@ -44,14 +45,16 @@ class LayerTiles extends StatelessWidget {
               child: Text('Транспорт', style: TextStyle(fontWeight: FontWeight.w500)),
             ),
             TextButton(
-              onPressed: () => m.showModes(mainModes, on: !any),
+              onPressed: () => m.showModes(Mode.values, on: !any),
               child: Text(any ? 'Скрыть весь' : 'Показать весь'),
             ),
           ],
         ),
         ModeTiles(
-          isOn: (mode) => !s.hiddenModes.contains(mode),
-          onChanged: (mode, on) => m.showModes([mode], on: on),
+          isOn: (group) => group.modes.any(s.shows),
+          onChanged: (group, on) => m.showModes(group.modes, on: on),
+          ticket: s.ticketOnly,
+          onTicket: m.showTicketOnly,
         ),
         const SizedBox(height: 8),
         TileRow([

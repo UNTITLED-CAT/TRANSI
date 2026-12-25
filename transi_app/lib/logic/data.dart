@@ -123,6 +123,22 @@ class SavedTrip {
   int get hashCode => Object.hash(from, to);
 }
 
+/// The kinds of transport as they are chosen, in the order in which they are shown.
+enum ModeGroup {
+  /// Light rail: what runs often within a city, on whatever track.
+  city({Mode.tram, Mode.subway, Mode.suburban}),
+  bus({Mode.bus}),
+  regional({Mode.regional}),
+  longDistance({Mode.longDistance}),
+
+  /// Ferries, funiculars, cable cars.
+  rest({Mode.ferry, Mode.other});
+
+  const ModeGroup(this.modes);
+
+  final Set<Mode> modes;
+}
+
 /// The filters as the traveller sets them. [options] turns them into rules for the search.
 class Filters {
   const Filters({
@@ -130,21 +146,33 @@ class Filters {
     this.without = const {},
     this.maxTransfers = 4,
     this.margin = 0,
-    this.maxWalk = 20,
+    this.maxWalk = anyWalk,
     this.pace = 1,
   });
 
   factory Filters.fromJson(Map<String, dynamic> j) => Filters(
     deutschlandticket: j['deutschlandticket'] as bool? ?? false,
-    without: {
-      for (final m in j['without'] as List<dynamic>? ?? const [])
-        if (Mode.values.asNameMap()[m] case final mode?) mode,
-    },
+    without: _whole({for (final m in j['without'] as List<dynamic>? ?? const []) ?Mode.values.asNameMap()[m]}),
     maxTransfers: j['maxTransfers'] as int? ?? 4,
     margin: j['margin'] as int? ?? 0,
-    maxWalk: j['maxWalk'] as int? ?? 20,
+    // Up to 0.16.4 there were 5, 10 and 20, and 20 was the usual.
+    maxWalk: switch (j['maxWalk'] as int? ?? anyWalk) {
+      <= 5 => 5,
+      < 20 => 15,
+      _ => anyWalk,
+    },
     pace: (j['pace'] as num?)?.toDouble() ?? 1,
   );
+
+  /// Up to 0.16.4 trams and the S-Bahn were chosen one by one, and there was no underground. A
+  /// group of which only a part was off is on again.
+  static Set<Mode> _whole(Set<Mode> off) => {
+    for (final g in ModeGroup.values)
+      if (off.containsAll(g.modes.difference({Mode.subway}))) ...g.modes,
+  };
+
+  /// Minutes on foot that count as no limit. More than an hour nobody walks to a stop.
+  static const anyWalk = 60;
 
   final bool deutschlandticket;
   final Set<Mode> without;
@@ -179,11 +207,14 @@ class Filters {
     pace: pace ?? this.pace,
   );
 
-  /// With a kind of transport or without it. Long-distance trains and the Deutschlandticket rule
+  /// Whether any of these is used.
+  bool uses(ModeGroup group) => !options.avoid.containsAll(group.modes);
+
+  /// With a group of transport or without it. Long-distance trains and the Deutschlandticket rule
   /// each other out, so asking for the trains takes the ticket away.
-  Filters withMode(Mode mode, {required bool on}) => copyWith(
-    deutschlandticket: deutschlandticket && !(on && mode == Mode.longDistance),
-    without: on ? ({...without}..remove(mode)) : {...without, mode},
+  Filters withGroup(ModeGroup group, {required bool on}) => copyWith(
+    deutschlandticket: deutschlandticket && !(on && group == ModeGroup.longDistance),
+    without: on ? without.difference(group.modes) : without.union(group.modes),
   );
 
   Map<String, Object> toJson() => {
@@ -205,7 +236,7 @@ class Filters {
 
   /// How many filters differ from the usual search.
   int get count =>
-      [deutschlandticket, without.isNotEmpty, maxTransfers < 4, margin > 0, maxWalk < 20].where((x) => x).length;
+      [deutschlandticket, without.isNotEmpty, maxTransfers < 4, margin > 0, maxWalk < anyWalk].where((x) => x).length;
 }
 
 /// A journey that is being followed, as it is kept on the phone.
@@ -291,9 +322,6 @@ class Followed {
 /// without live data.
 enum MapLayer { streets, unsure }
 
-/// The kinds of transport that can be chosen, in the order in which they are shown.
-const mainModes = [Mode.tram, Mode.subway, Mode.bus, Mode.suburban, Mode.regional, Mode.longDistance];
-
 /// Small file on the phone with everything the app has to remember.
 class Store {
   Store(this.file);
@@ -352,7 +380,11 @@ class Store {
   Set<MapLayer> hidden = {};
   Set<Mode> hiddenModes = {};
 
-  bool get showsVehicles => !hiddenModes.containsAll(mainModes);
+  /// Only transport for which the Deutschlandticket is valid is on the map.
+  bool ticketOnly = false;
+
+  bool shows(Mode mode) => !hiddenModes.contains(mode) && !(ticketOnly && mode == Mode.longDistance);
+  bool get showsVehicles => Mode.values.any(shows);
 
   /// With [first] a phone without the file counts as one that the app is new to.
   void load({bool first = false}) {
@@ -396,8 +428,9 @@ class Store {
         for (final n in j['hiddenModes'] as List<dynamic>? ?? const []) ?Mode.values.asNameMap()[n],
         // Up to 0.16.4 there were only the buses and everything.
         if (off.contains('buses')) Mode.bus,
-        if (off.contains('vehicles')) ...mainModes,
+        if (off.contains('vehicles')) ...Mode.values,
       };
+      ticketOnly = j['ticketOnly'] as bool? ?? false;
     } on Object {
       // A damaged file must not keep the app from starting.
       file.renameSync('${file.path}.damaged');
@@ -449,6 +482,7 @@ class Store {
           if (names.isNotEmpty) 'names': [for (final p in names) p.toJson()],
           'hidden': [for (final l in hidden) l.name],
           if (hiddenModes.isNotEmpty) 'hiddenModes': [for (final m in hiddenModes) m.name],
+          if (ticketOnly) 'ticketOnly': true,
         }),
         flush: true,
       );
