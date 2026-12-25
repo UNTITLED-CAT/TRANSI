@@ -10,6 +10,7 @@ import 'package:transi/logic/follower.dart';
 import 'package:transi/logic/online.dart';
 import 'package:transi/logic/service.dart';
 import 'package:transi/logic/words.dart';
+import 'package:transi/ui/panels/home_panel.dart';
 import 'package:transi/ui/panels/far_run_panel.dart';
 import 'package:transi/ui/panels/journey_panel.dart';
 import 'package:transi/ui/transit_map.dart';
@@ -151,6 +152,7 @@ void main() {
 
     // The train itself is on the map, under a number that no other has.
     await p.section('Поездки');
+    await p.tap(find.byType(FollowedCard));
     expect([for (final v in p.scene.shown) v.line.name], ['RE2']);
 
     await p.tap('Закончить слежение');

@@ -153,6 +153,8 @@ void main() {
 
     // From the low panel of the map the ribbon opens as high as always.
     await p.section('Поездки');
+    expect(ribbon, findsNothing);
+    await p.tap(find.byType(FollowedCard));
     expect(tester.getTopLeft(ribbon).dy, lessThan(844 * .5));
     await p.section('Карта');
     expect(tester.getTopLeft(find.byType(MapPanel)).dy, greaterThan(844 * .6));
@@ -166,17 +168,22 @@ void main() {
     await p.tap(bar);
     expect(inside(JourneyPanel, find.text('Закончить слежение')), findsOneWidget);
 
-    // The list of the trips is one step back, and the section starts with the journey again.
+    // The list of the trips is one step back, and the section starts with it: the journey is a card there.
     await p.tap(find.byTooltip('Назад'));
-    expect(find.byType(HomePanel), findsOneWidget);
-    expect(bar, findsOneWidget);
+    final card = find.byType(FollowedCard);
+    expect(card, findsOneWidget);
+    expect(bar, findsNothing);
+    expect(find.text('Маршруты'), findsOneWidget);
     await p.shot('28-trips-following');
-    await p.section('Поездки');
+    await p.tap(card);
     expect(ribbon, findsOneWidget);
-    await p.tap(find.byTooltip('Назад'));
     await p.section('Карта');
     await p.section('Поездки');
-    expect(ribbon, findsOneWidget);
+    expect(ribbon, findsNothing);
+    expect(card, findsOneWidget);
+    await p.tap(card);
+    await p.section('Поездки');
+    expect(ribbon, findsNothing);
     await p.close();
   });
 
@@ -230,7 +237,7 @@ void main() {
     expect(p.model.follower!.journey!.rides.first.run, first.run);
     expect(find.textContaining(clock(first.from.departure + 60)), findsWidgets);
     await p.section('Поездки');
-    expect(find.byType(JourneyPanel), findsOneWidget);
+    expect(find.byType(FollowedCard), findsOneWidget);
     await p.close();
   });
 
@@ -415,7 +422,6 @@ void main() {
     await p.section('Карта');
     await p.shot('49-large-map-following');
     await p.section('Поездки');
-    await p.tap(find.byTooltip('Назад'));
     await p.shot('50-large-trips');
     late[p.model.store.followed!.journey.rides.first.run] = 1500;
     await tester.pump(const Duration(seconds: 61));
@@ -423,6 +429,8 @@ void main() {
     await p.section('Поездки');
     expect(p.model.status!.broken, isTrue);
     await p.shot('51-large-broken');
+    await p.tap(find.byType(FollowedCard));
+    await p.shot('51-large-broken-open');
     expect(tester.takeException(), isNull);
     await p.close();
   });

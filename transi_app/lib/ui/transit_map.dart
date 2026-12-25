@@ -156,6 +156,9 @@ class _TransitMapState extends State<TransitMap> {
   final scene = VehicleScene();
   bool _asking = false, _again = false;
 
+  /// Something new was to be shown while nobody could see the map.
+  bool _missed = false;
+
   /// What is loaded: the part of the map, and the delays that were reckoned with.
   LatLngBounds? _loaded;
   LiveState? _loadedLive;
@@ -215,12 +218,14 @@ class _TransitMapState extends State<TransitMap> {
   void _move() {
     final awake = _awake;
     if (awake) scene.advance(exactNow());
+    if (awake && _missed) unawaited(_refresh());
     _frame = Timer(Duration(milliseconds: awake ? (scene.pause * 1000).round() : 300), _move);
   }
 
   /// New vehicles set out, departures pass.
   Future<void> _refresh() async {
-    if (!_awake) return;
+    _missed = !_awake;
+    if (_missed) return;
     if (widget.boards && _boardsSoon == null && now() - _boardsLoaded >= ModelScope.read(context).store.express.every) {
       _boardsSoon = Timer(Duration.zero, _loadBoards);
     }

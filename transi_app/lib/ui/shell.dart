@@ -367,24 +367,20 @@ class ShellState extends State<Shell> {
 
   /// Shows another section as it was left. The present one again leads back to its start.
   void go(Section section) {
-    if (section != _section) return _switch(section, keep: true);
-    // During a journey the trips start with it.
-    if (section == Section.trips && _following && _top.view is! FollowedView) return toFollowed();
-    if (_views.length == 1 || _top.view is FollowedView) return _settle(_heightOf(_top.view), 0);
+    if (section != _section) {
+      // The trips start with their list: the journey under way is a card in it.
+      final trips = _piles[Section.trips]!, at = trips.indexWhere((e) => e.view is FollowedView);
+      if (section == Section.trips && at > 0) trips.removeRange(at, trips.length);
+      return _switch(section, keep: true);
+    }
+    if (_views.length == 1) return _settle(_heightOf(_top.view), 0);
     setState(() => _views.removeRange(1, _views.length));
     _restore();
   }
 
   void _switch(Section section, {required bool keep}) {
     if (keep) _keep();
-    setState(() {
-      _section = section;
-      if (section == Section.trips && _following && !_views.any((e) => e.view is FollowedView)) {
-        _views
-          ..removeRange(1, _views.length)
-          ..add(_Entry(const FollowedView()));
-      }
-    });
+    setState(() => _section = section);
     _restore();
     unawaited(_refresh());
   }
@@ -411,15 +407,17 @@ class ShellState extends State<Shell> {
     for (final s in [Section.map, Section.trips]) {
       _piles[s]!.removeRange(1, _piles[s]!.length);
     }
+    _piles[Section.trips]!.add(_Entry(const FollowedView()));
     _switch(Section.trips, keep: false);
   }
 
   /// Leads to the journey under way.
   void toFollowed() {
     if (!_following) return;
-    if (_section != Section.trips) _keep();
+    if (_top.view is! FollowedView) _keep();
     final trips = _piles[Section.trips]!, at = trips.indexWhere((e) => e.view is FollowedView);
-    if (at > 0) trips.removeRange(at + 1, trips.length);
+    trips.removeRange(at > 0 ? at + 1 : 1, trips.length);
+    if (at < 1) trips.add(_Entry(const FollowedView()));
     _switch(Section.trips, keep: false);
   }
 
@@ -557,7 +555,7 @@ class ShellState extends State<Shell> {
   Widget? _bar(BuildContext context) {
     final m = ModelScope.of(context);
     if (m.follower case final f?) {
-      if (_top.view is FollowedView) return null;
+      if (_top.view is FollowedView || _top.view is HomeView && m.status != null) return null;
       return JourneyBar(m.status, onTap: f.journey == null ? m.stopFollowing : toFollowed);
     }
     if (_section != Section.map || _top.view is RunView || _top.view is FarRunView) return null;

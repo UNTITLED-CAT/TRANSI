@@ -36,7 +36,7 @@ void main() {
     final alarm = _Alarm(), p = await Phone.open(tester, evening, online: fake.call, service: alarm, here: here);
     await p.section('Поездки');
     await p.shot('b0-home');
-    await p.tap(home(find.text('Добавить')).first);
+    await p.tap(home(find.text('Добавить')).at(1));
     await p.tap('Моё место');
     await tester.enterText(find.byType(TextField), 'Mühlburger Tor');
     await p.settle();
