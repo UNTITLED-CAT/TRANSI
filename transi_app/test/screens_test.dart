@@ -457,7 +457,11 @@ void main() {
       await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(name)));
       await tester.pump();
       final first = tester.getTopLeft(handle).dy;
+      // The button over the map stands where it belongs from the first frame on.
+      double? pill() => name == 'Карта' ? tester.getTopLeft(find.byType(ExpressPill)).dy : null;
+      final button = pill();
       await s.settle();
+      expect(pill(), button);
       expect(tester.getTopLeft(handle).dy, first, reason: name);
       expect(heights.putIfAbsent(name, () => first), first, reason: name);
     }
