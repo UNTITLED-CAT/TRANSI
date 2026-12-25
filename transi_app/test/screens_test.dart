@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:transi/logic/clock.dart' as clock;
 import 'package:transi/logic/data.dart';
 import 'package:transi/logic/settings.dart';
+import 'package:transi/ui/filters_sheet.dart';
 import 'package:transi/ui/map_layers.dart';
 import 'package:transi/ui/over_map.dart';
 import 'package:transi/ui/panels/home_panel.dart';
@@ -16,6 +17,7 @@ import 'package:transi/ui/panels/station_panel.dart';
 import 'package:transi/ui/panels/ways_panel.dart';
 import 'package:transi/ui/parts.dart';
 import 'package:transi/ui/shell.dart';
+import 'package:transi/ui/tiles.dart';
 import 'package:transi/ui/transit_map.dart';
 import 'package:transi/ui/way_card.dart';
 import 'package:transit_core/transit_core.dart';
@@ -368,7 +370,24 @@ void main() {
     await s.tap(find.byTooltip('Фильтры'));
     await s.shot('10-filters');
     await s.tap('Deutschlandticket');
-    await s.tap('Готово');
+    expect(s.model.filters.options.avoid, {Mode.longDistance});
+    // The trains that the ticket rules out take it away when they are asked for.
+    await s.tap('ICE и IC');
+    expect(s.model.filters.count, 0);
+    await s.tap('Deutschlandticket');
+    // One kind of transport always stays.
+    for (final name in ['Трамвай', 'Метро', 'S-Bahn', 'Автобус', 'RE и RB']) {
+      await s.tap(find.descendant(of: find.byType(ModeTiles), matching: find.text(name)));
+    }
+    expect(s.model.filters.options.avoid, hasLength(mainModes.length - 1));
+    await s.tap('Сбросить');
+    expect(s.model.filters.count, 0);
+    await s.tap('Deutschlandticket');
+    await s.tap('+5');
+    await s.shot('10-filters-on');
+    await s.swipeBack();
+    expect(find.byType(FiltersSheet), findsNothing);
+    expect(find.byTooltip('Фильтры: 2'), findsOneWidget);
     expect(ice, findsNothing);
     await s.close();
   });
@@ -490,7 +509,17 @@ void main() {
 
     await s.tap(find.byTooltip('Слои карты'));
     await s.shot('13-layers');
-    await s.tap('Транспорт без живых данных');
+    Set<Mode> modes() => {for (final v in s.scene.shown) v.line.mode};
+    expect(modes(), contains(Mode.tram));
+    await s.tap('Трамвай');
+    expect(modes(), isNotEmpty);
+    expect(modes(), isNot(contains(Mode.tram)));
+    await s.shot('13-layers-no-trams');
+    await s.tap('Скрыть весь');
+    expect(vehicles(), 0);
+    await s.tap('Показать весь');
+    expect(vehicles(), greaterThan(5));
+    await s.tap('Без живых данных');
     expect(vehicles(), 0);
     expect(s.model.store.hidden, {MapLayer.unsure});
     await s.close();

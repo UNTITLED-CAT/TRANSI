@@ -658,7 +658,7 @@ class AppModel extends ChangeNotifier {
       east,
       south,
       missing,
-      traffic: store.mapBoards || !store.hidden.contains(MapLayer.vehicles),
+      traffic: store.mapBoards || store.showsVehicles,
       every: liveMode == LiveMode.full ? math.max(60, store.live.every(wifi: wifi)) : null,
     );
   }
@@ -809,6 +809,12 @@ class AppModel extends ChangeNotifier {
 
   void showLayer(MapLayer layer, {required bool on}) {
     on ? store.hidden.remove(layer) : store.hidden.add(layer);
+    _keep();
+  }
+
+  /// Shows these kinds of transport on the map, or takes them off it.
+  void showModes(Iterable<Mode> modes, {required bool on}) {
+    on ? store.hiddenModes.removeAll(modes) : store.hiddenModes.addAll(modes);
     _keep();
   }
 

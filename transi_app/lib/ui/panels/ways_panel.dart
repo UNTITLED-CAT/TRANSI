@@ -11,7 +11,7 @@ import '../../logic/engine.dart';
 import '../../logic/plans.dart';
 import '../../logic/words.dart';
 import '../about_page.dart';
-import '../filters_page.dart';
+import '../filters_sheet.dart';
 import '../parts.dart';
 import '../picker_page.dart';
 import '../plan_sheet.dart';

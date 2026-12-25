@@ -299,14 +299,15 @@ class _TransitMapState extends State<TransitMap> {
   }
 
   bool Function(VehicleMark) _filter(AppModel m, double zoom) {
-    final own = widget.show.runs, alone = widget.show.alone, hidden = m.store.hidden, look = m.store.vehicles;
+    final own = widget.show.runs, alone = widget.show.alone, store = m.store, look = m.store.vehicles;
     return (v) {
       if (own.contains(v.run)) return true;
       final mode = v.line.mode;
       // Farther away only those from before would be there, in one place.
       if (Beyond.isFar(v.run) && zoom < m.beyondFrom) return false;
-      if (alone || hidden.contains(MapLayer.vehicles) || hidden.contains(MapLayer.unsure) && !v.live) return false;
-      if (mode == Mode.bus) return zoom >= look.busesFrom && !hidden.contains(MapLayer.buses);
+      if (alone || !store.showsVehicles || store.hiddenModes.contains(mode)) return false;
+      if (store.hidden.contains(MapLayer.unsure) && !v.live) return false;
+      if (mode == Mode.bus) return zoom >= look.busesFrom;
       return zoom >= look.railsFrom || mode == Mode.longDistance;
     };
   }

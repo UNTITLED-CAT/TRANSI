@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -40,7 +41,8 @@ void main() {
       ..notices = const NoticeSettings(leaveAhead: 600, off: {NoticeKind.faster})
       ..camera = (49.01, 8.4, 15.5)
       ..stations = const [b, a]
-      ..hidden = {MapLayer.buses, MapLayer.unsure}
+      ..hidden = {MapLayer.unsure}
+      ..hiddenModes = {Mode.bus, Mode.tram}
       ..save();
     final s = Store(file)..load();
     expect(s.trips, const [SavedTrip(a, b)]);
@@ -60,7 +62,16 @@ void main() {
     expect(s.camera, (49.01, 8.4, 15.5));
     expect(s.isNew, isFalse);
     expect(s.stations, const [b, a]);
-    expect(s.hidden, {MapLayer.buses, MapLayer.unsure});
+    expect(s.hidden, {MapLayer.unsure});
+    expect(s.hiddenModes, {Mode.bus, Mode.tram});
+    // As 0.16.4 wrote it.
+    final old = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>
+      ..remove('hiddenModes')
+      ..['hidden'] = ['buses', 'streets'];
+    file.writeAsStringSync(jsonEncode(old));
+    final before = Store(file)..load();
+    expect(before.hidden, {MapLayer.streets});
+    expect(before.hiddenModes, {Mode.bus});
 
     file.writeAsStringSync('{"trips": [');
     expect((Store(file)..load()).trips, isEmpty);

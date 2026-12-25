@@ -13,6 +13,7 @@ import '../logic/beyond.dart';
 import '../logic/chain.dart';
 import '../logic/data.dart';
 import '../logic/settings.dart';
+import 'layers_sheet.dart';
 import 'over_map.dart';
 import 'panels/chain_panel.dart';
 import 'panels/far_run_panel.dart';
@@ -24,6 +25,7 @@ import 'panels/station_panel.dart';
 import 'panels/ways_panel.dart';
 import 'parts.dart';
 import 'theme.dart';
+import 'tiles.dart';
 import 'transit_map.dart';
 
 /// What the panel over the map can show. New screens are added here: one case, one panel.
@@ -568,14 +570,7 @@ class ShellState extends State<Shell> {
     _map.move(LatLng(p.lat, p.lon), zoom, offset: Offset(0, -size.height * _extent.value / 2));
   }
 
-  void _layers() => unawaited(
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (_) => const LayersSheet(),
-    ),
-  );
+  void _layers() => unawaited(openSheet(context, const LayersSheet()));
 
   void _express() {
     final m = ModelScope.read(context), on = !m.store.mapBoards;

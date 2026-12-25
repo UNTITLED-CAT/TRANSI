@@ -7,10 +7,12 @@ import '../logic/settings.dart';
 import '../logic/words.dart';
 import 'about_page.dart';
 import 'data_page.dart';
-import 'filters_page.dart';
+import 'filters_sheet.dart';
+import 'layers_sheet.dart';
 import 'live_sheet.dart';
 import 'parts.dart';
 import 'theme.dart';
+import 'tiles.dart';
 
 /// Everything that can be set, in a few groups. Each line says how things are now.
 class SettingsPage extends StatelessWidget {
@@ -26,7 +28,7 @@ class SettingsPage extends StatelessWidget {
       trailing: const Icon(Icons.chevron_right, color: Hue.soft),
       onTap: () => open<void>(context, page),
     );
-    final hidden = s.hidden, notices = s.notices;
+    final notices = s.notices;
     return Scaffold(
       appBar: AppBar(title: const Text('Настройки')),
       body: ListView(
@@ -35,9 +37,11 @@ class SettingsPage extends StatelessWidget {
           group(
             Icons.map_outlined,
             'Карта и транспорт',
-            hidden.contains(MapLayer.vehicles)
-                ? 'Транспорт не показан'
-                : 'Транспорт показан, ${hidden.contains(MapLayer.buses) ? 'без автобусов' : 'с автобусами'}',
+            !s.showsVehicles
+                ? 'Транспорт скрыт'
+                : s.hiddenModes.isEmpty
+                ? 'Показан весь транспорт'
+                : 'Скрыто: ${mainModes.where(s.hiddenModes.contains).map(modeName).join(', ')}',
             const _MapSettings(),
           ),
           group(
@@ -220,23 +224,14 @@ class _MapSettingsState extends State<_MapSettings> {
 
   @override
   Widget build(BuildContext context) {
-    final m = ModelScope.of(context), look = _trying ?? m.store.vehicles, hidden = m.store.hidden;
+    final m = ModelScope.of(context), look = _trying ?? m.store.vehicles;
     void set(VehicleLook next, {bool done = true}) {
       setState(() => _trying = done ? null : next);
       if (done) m.setVehicles(next);
     }
 
-    Widget layer(MapLayer l, String title, String hint) => _Switch(
-      title,
-      hint,
-      on: !hidden.contains(l),
-      onChanged: (on) => m.showLayer(l, on: on),
-    );
     return _Page('Карта и транспорт', onUsual: look.toJson().isEmpty ? null : () => set(const VehicleLook()), [
-      layer(MapLayer.vehicles, 'Транспорт', 'Где он сейчас по расчёту, это не GPS'),
-      layer(MapLayer.unsure, 'Транспорт без живых данных', 'Его полосы бледнее'),
-      layer(MapLayer.buses, 'Автобусы', ''),
-      layer(MapLayer.streets, 'Улицы', ''),
+      const LayerTiles(),
       _Group(
         'Моя поездка над меню',
         Segments(
@@ -287,7 +282,7 @@ class _MapSettingsState extends State<_MapSettings> {
           on: look.sides,
           onChanged: (on) => set(look.copyWith(sides: on)),
         ),
-        if (!hidden.contains(MapLayer.buses))
+        if (!m.store.hiddenModes.contains(Mode.bus))
           _Group(
             'Автобусы видны',
             Segments(
@@ -546,7 +541,7 @@ class _RouteSettings extends StatelessWidget {
           style: Theme.of(context).textTheme.bodySmall,
         ),
         trailing: const Icon(Icons.chevron_right, color: Hue.soft),
-        onTap: () => open<void>(context, const FiltersPage()),
+        onTap: () => openSheet(context, const FiltersSheet()),
       ),
     ]);
   }

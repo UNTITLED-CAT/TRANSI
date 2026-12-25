@@ -179,6 +179,13 @@ class Filters {
     pace: pace ?? this.pace,
   );
 
+  /// With a kind of transport or without it. Long-distance trains and the Deutschlandticket rule
+  /// each other out, so asking for the trains takes the ticket away.
+  Filters withMode(Mode mode, {required bool on}) => copyWith(
+    deutschlandticket: deutschlandticket && !(on && mode == Mode.longDistance),
+    without: on ? ({...without}..remove(mode)) : {...without, mode},
+  );
+
   Map<String, Object> toJson() => {
     'deutschlandticket': deutschlandticket,
     'without': [for (final m in without) m.name],
@@ -280,8 +287,12 @@ class Followed {
   Followed change(Journey way) => _with(way, aboard, null, isQuiet);
 }
 
-/// What can be taken off the map.
-enum MapLayer { streets, vehicles, buses, unsure }
+/// What can be taken off the map, besides the kinds of transport: the streets, and vehicles
+/// without live data.
+enum MapLayer { streets, unsure }
+
+/// The kinds of transport that can be chosen, in the order in which they are shown.
+const mainModes = [Mode.tram, Mode.subway, Mode.bus, Mode.suburban, Mode.regional, Mode.longDistance];
 
 /// Small file on the phone with everything the app has to remember.
 class Store {
@@ -339,6 +350,9 @@ class Store {
 
   /// What the traveller took off the map.
   Set<MapLayer> hidden = {};
+  Set<Mode> hiddenModes = {};
+
+  bool get showsVehicles => !hiddenModes.containsAll(mainModes);
 
   /// With [first] a phone without the file counts as one that the app is new to.
   void load({bool first = false}) {
@@ -375,10 +389,15 @@ class Store {
       stations = [
         for (final p in j['stations'] as List<dynamic>? ?? const []) PlaceRef.fromJson(p as Map<String, dynamic>),
       ];
-      names = [
-        for (final p in j['names'] as List<dynamic>? ?? const []) PlaceRef.fromJson(p as Map<String, dynamic>),
-      ];
-      hidden = {for (final n in j['hidden'] as List<dynamic>? ?? const []) ?MapLayer.values.asNameMap()[n]};
+      names = [for (final p in j['names'] as List<dynamic>? ?? const []) PlaceRef.fromJson(p as Map<String, dynamic>)];
+      final off = j['hidden'] as List<dynamic>? ?? const [];
+      hidden = {for (final n in off) ?MapLayer.values.asNameMap()[n]};
+      hiddenModes = {
+        for (final n in j['hiddenModes'] as List<dynamic>? ?? const []) ?Mode.values.asNameMap()[n],
+        // Up to 0.16.4 there were only the buses and everything.
+        if (off.contains('buses')) Mode.bus,
+        if (off.contains('vehicles')) ...mainModes,
+      };
     } on Object {
       // A damaged file must not keep the app from starting.
       file.renameSync('${file.path}.damaged');
@@ -429,6 +448,7 @@ class Store {
           'stations': [for (final p in stations) p.toJson()],
           if (names.isNotEmpty) 'names': [for (final p in names) p.toJson()],
           'hidden': [for (final l in hidden) l.name],
+          if (hiddenModes.isNotEmpty) 'hiddenModes': [for (final m in hiddenModes) m.name],
         }),
         flush: true,
       );
