@@ -3,7 +3,6 @@ import 'dart:ui' show Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:transi/logic/data.dart';
-import 'package:transi/ui/street_layer.dart';
 import 'package:transi/ui/transit_map.dart';
 import 'package:transit_core/transit_core.dart';
 
@@ -35,10 +34,6 @@ void main() {
     await s.tap('Экспресс');
     await s.sharpen();
     await s.shot('m6-express');
-    s.model.showLayer(MapLayer.streets, on: false);
-    await s.settle();
-    expect(find.byType(StreetLayer), findsNothing);
-    await s.shot('m7-no-streets');
     await s.close();
   });
 }

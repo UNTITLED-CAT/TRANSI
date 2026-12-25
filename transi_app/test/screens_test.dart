@@ -627,9 +627,6 @@ void main() {
     await s.tap('Показать весь');
     expect(Mode.values.every(s.model.store.shows), isTrue);
     expect(vehicles(), greaterThan(5));
-    await s.tap('Без живых данных');
-    expect(vehicles(), 0);
-    expect(s.model.store.hidden, {MapLayer.unsure});
     await s.close();
   });
 }

@@ -326,10 +326,6 @@ class Followed {
   Followed change(Journey way) => _with(way, aboard, null, isQuiet);
 }
 
-/// What can be taken off the map, besides the kinds of transport: the streets, and vehicles
-/// without live data.
-enum MapLayer { streets, unsure }
-
 /// Small file on the phone with everything the app has to remember.
 class Store {
   Store(this.file);
@@ -385,7 +381,6 @@ class Store {
   TripBarMode tripBar = TripBarMode.never;
 
   /// What the traveller took off the map.
-  Set<MapLayer> hidden = {};
   Set<Mode> hiddenModes = {};
 
   /// Only transport for which the Deutschlandticket is valid is on the map.
@@ -430,8 +425,8 @@ class Store {
         for (final p in j['stations'] as List<dynamic>? ?? const []) PlaceRef.fromJson(p as Map<String, dynamic>),
       ];
       names = [for (final p in j['names'] as List<dynamic>? ?? const []) PlaceRef.fromJson(p as Map<String, dynamic>)];
+      // Up to 0.16.7 also the streets and vehicles without live data could be hidden: they are back.
       final off = j['hidden'] as List<dynamic>? ?? const [];
-      hidden = {for (final n in off) ?MapLayer.values.asNameMap()[n]};
       hiddenModes = {
         for (final n in j['hiddenModes'] as List<dynamic>? ?? const []) ?Mode.values.asNameMap()[n],
         // Up to 0.16.4 there were only the buses and everything.
@@ -488,7 +483,6 @@ class Store {
           if (tripBar != TripBarMode.never) 'savedTripBar': tripBar.name,
           'stations': [for (final p in stations) p.toJson()],
           if (names.isNotEmpty) 'names': [for (final p in names) p.toJson()],
-          'hidden': [for (final l in hidden) l.name],
           if (hiddenModes.isNotEmpty) 'hiddenModes': [for (final m in hiddenModes) m.name],
           if (ticketOnly) 'ticketOnly': true,
         }),

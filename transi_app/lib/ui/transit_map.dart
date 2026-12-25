@@ -300,7 +300,7 @@ class _TransitMapState extends State<TransitMap> {
     final seen = camera.visibleBounds, had = _loaded;
     final (west, north) = Streets.project(seen.north, seen.west);
     final (east, south) = Streets.project(seen.south, seen.east);
-    if (!m.store.hidden.contains(MapLayer.streets)) m.squares?.show(camera.zoom, west, north, east, south);
+    m.squares?.show(camera.zoom, west, north, east, south);
     m.show(camera.zoom, west, north, east, south);
     if (had == null || _asking) return;
     if (identical(m.region, _loadedLive) &&
@@ -320,7 +320,6 @@ class _TransitMapState extends State<TransitMap> {
       // Farther away only those from before would be there, in one place.
       if (Beyond.isFar(v.run) && zoom < m.beyondFrom) return false;
       if (alone || !store.shows(mode)) return false;
-      if (store.hidden.contains(MapLayer.unsure) && !v.live) return false;
       if (mode == Mode.bus) return zoom >= look.busesFrom;
       return zoom >= look.railsFrom || mode == Mode.longDistance;
     };
@@ -519,7 +518,7 @@ class _TransitMapState extends State<TransitMap> {
         onMapReady: () => WidgetsBinding.instance.addPostFrameCallback((_) => _refresh()),
       ),
       children: [
-        _Ground(on: !m.store.hidden.contains(MapLayer.streets), taken: _taken, busy: widget.busy),
+        _Ground(taken: _taken, busy: widget.busy),
         if (ways.isNotEmpty) PolylineLayer(polylines: _lines(m, show, ways)),
         Builder(builder: (context) => _overlay(context, m)),
         if (m.here case final here?) IgnorePointer(child: MarkerLayer(markers: [_me(here)])),
@@ -686,19 +685,18 @@ class _SourcesState extends State<_Sources> {
   }
 }
 
-/// The ground under everything else: streets, or only the network of rails when the traveller
-/// wants no streets.
+/// The ground under everything else: streets, or only the network of rails where there
+/// are none.
 class _Ground extends StatelessWidget {
-  const _Ground({required this.on, required this.taken, this.busy});
+  const _Ground({required this.taken, this.busy});
 
-  final bool on;
   final ValueListenable<List<Rect>> taken;
   final bool Function()? busy;
 
   @override
   Widget build(BuildContext context) {
     final m = ModelScope.read(context), streets = m.streets;
-    return on && streets != null
+    return streets != null
         ? StreetLayer(streets: streets, taken: taken, busy: busy)
         : PolylineLayer(polylines: _network(m), simplificationTolerance: .6);
   }

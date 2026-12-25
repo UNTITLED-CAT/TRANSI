@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:transit_core/transit_core.dart';
 
-import '../logic/data.dart';
 import 'parts.dart';
 import 'settings_page.dart';
 import 'theme.dart';
@@ -30,12 +29,6 @@ class LayerTiles extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = ModelScope.of(context), s = m.store, any = s.showsVehicles;
-    Widget layer(MapLayer l, IconData icon, String label) => ToggleTile(
-      icon: icon,
-      label: label,
-      on: !s.hidden.contains(l),
-      onChanged: (on) => m.showLayer(l, on: on),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -56,11 +49,6 @@ class LayerTiles extends StatelessWidget {
           ticket: s.ticketOnly,
           onTicket: m.showTicketOnly,
         ),
-        const SizedBox(height: 8),
-        TileRow([
-          layer(MapLayer.unsure, Icons.schedule, 'Без живых данных'),
-          layer(MapLayer.streets, Icons.map_outlined, 'Улицы'),
-        ]),
       ],
     );
   }
