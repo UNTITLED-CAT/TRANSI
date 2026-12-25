@@ -14,6 +14,7 @@ import 'package:transi/ui/panels/run_panel.dart';
 import 'package:transi/ui/panels/station_panel.dart';
 import 'package:transi/ui/panels/ways_panel.dart';
 import 'package:transi/ui/parts.dart';
+import 'package:transi/ui/shell.dart';
 import 'package:transi/ui/transit_map.dart';
 import 'package:transi/ui/way_card.dart';
 import 'package:transit_core/transit_core.dart';
@@ -51,6 +52,25 @@ void main() {
     await s.tap(find.byType(TripBar));
     expect(find.byType(WayCard), findsAtLeastNWidgets(2));
     expect(find.text('Ebertstraße'), findsOneWidget);
+    await s.close();
+  });
+
+  testWidgets('the stations with a star are out of sight until the panel is opened', (tester) async {
+    final s = await Phone.open(tester, evening, here: home, prepare: (x) => x.stations = const [ebert]);
+    final menu = tester.getTopLeft(find.byType(TripBar)).dy, handle = find.byKey(Shell.handle);
+    expect(tester.getTopLeft(star).dy, greaterThanOrEqualTo(menu));
+    await s.shot('17-map-low');
+    await s.tap(handle);
+    expect(tester.getBottomLeft(star).dy, lessThan(menu));
+    await s.shot('18-map-open');
+    await s.tap(handle);
+    expect(tester.getTopLeft(star).dy, greaterThanOrEqualTo(menu));
+    // The way back from a station leads to the map as it is usually.
+    await s.tap(handle);
+    await s.tap(star);
+    expect(find.byType(StationPanel), findsOneWidget);
+    await s.tap(find.byTooltip('Назад').first);
+    expect(tester.getTopLeft(star).dy, greaterThanOrEqualTo(menu - TripBar.height));
     await s.close();
   });
 
