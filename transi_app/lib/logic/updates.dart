@@ -61,7 +61,7 @@ class Updates {
   static Future<Uint8List?> _download(String name, {void Function(int bytes)? progress}) =>
       Packs.download(name, progress: progress, from: source);
 
-  /// What the source said last: it is asked only once a day.
+  /// What the source said last.
   final File note;
 
   /// Null when the source does not answer.

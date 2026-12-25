@@ -246,9 +246,10 @@ class AppModel extends ChangeNotifier {
   /// The version that the first screen tells of.
   Release? get newVersion => updates.next?.version == store.updateLater ? null : updates.next;
 
-  /// Once a day, a few hundred bytes. [asked]: the traveller wants to know now. False without an answer.
+  /// At every start and return, a few hundred bytes, but not twice within ten minutes. [asked]: the
+  /// traveller wants to know now. False without an answer.
   Future<bool> checkUpdate({bool asked = false}) async {
-    if (!asked && (liveMode == LiveMode.timetable || now() - store.updateChecked < 86400)) return true;
+    if (!asked && (liveMode == LiveMode.timetable || now() - store.updateChecked < 600)) return true;
     if (!await updates.check() || _gone) return false;
     store.updateChecked = now();
     _keep();
