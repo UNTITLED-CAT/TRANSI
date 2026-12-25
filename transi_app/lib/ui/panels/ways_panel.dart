@@ -8,25 +8,33 @@ import '../../logic/chain.dart';
 import '../../logic/clock.dart';
 import '../../logic/data.dart';
 import '../../logic/engine.dart';
+import '../../logic/plans.dart';
 import '../../logic/words.dart';
 import '../about_page.dart';
 import '../filters_page.dart';
 import '../parts.dart';
 import '../picker_page.dart';
+import '../plan_sheet.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../time_sheet.dart';
 import '../way_card.dart';
 
+/// What becomes of the places that are chosen, when a trip is added to the list.
+enum Keep { trip, plan }
+
 /// The ways from one place to another, on one scale of time. Without a goal it offers the
 /// usual ones.
 class WaysPanel extends StatefulWidget {
-  const WaysPanel(this.from, this.to, {this.time, this.arrive = false, super.key});
+  const WaysPanel(this.from, this.to, {this.time, this.arrive = false, this.keep, super.key});
 
   /// Null stands for the present place, and for a goal that is not chosen yet.
   final PlaceRef? from, to;
   final int? time;
   final bool arrive;
+
+  /// The panel was opened to add a trip.
+  final Keep? keep;
 
   @override
   State<WaysPanel> createState() => _WaysPanelState();
@@ -232,7 +240,7 @@ class _WaysPanelState extends State<WaysPanel> {
   Widget build(BuildContext context) {
     final m = ModelScope.of(context), shell = Shell.of(context), root = shell.isRoot(context);
     final t = _time, from = _from, to = _to;
-    final trip = _toKeep(m), saved = trip != null && m.isSaved(trip);
+    final keep = widget.keep, trip = _toKeep(m), saved = trip != null && m.isSaved(trip);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -244,37 +252,44 @@ class _WaysPanelState extends State<WaysPanel> {
                 icon: const Icon(Icons.arrow_back, color: Hue.accent),
                 onPressed: shell.back,
               ),
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                  onPressed: _pickTime,
-                  icon: const Icon(Icons.schedule, size: 19),
-                  label: Text(
-                    t == null
-                        ? 'Сейчас, ${clock(now())}'
-                        : '${_arrive ? 'Прибыть к' : 'Отправление в'} ${clock(t)}, ${dayText(t, now())}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            if (keep != null)
+              Expanded(
+                child: Text(
+                  keep == Keep.trip ? 'Новый маршрут' : 'Новая поездка по дням',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              )
+            else ...[
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
+                    onPressed: _pickTime,
+                    icon: const Icon(Icons.schedule, size: 19),
+                    label: Text(
+                      t == null
+                          ? 'Сейчас, ${clock(now())}'
+                          : '${_arrive ? 'Прибыть к' : 'Отправление в'} ${clock(t)}, ${dayText(t, now())}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ),
-            ),
-            if (to != null)
-              IconButton(
-                tooltip: saved ? 'Убрать из моих поездок' : 'Добавить в мои поездки',
-                icon: Icon(saved ? Icons.star : Icons.star_border, color: Hue.accent),
-                onPressed: trip == null
-                    ? null
-                    : () {
-                        m.toggleSaved(trip);
-                        // Which stop stands for the present place is not seen here.
-                        if (!saved && (trip.from != from || trip.to != to)) {
-                          shell.say('Сохранено: ${m.titleOf(trip.from)} – ${m.titleOf(trip.to)}');
-                        }
-                      },
-              ),
+              if (to != null)
+                IconButton(
+                  tooltip: saved ? 'Убрать из моих поездок' : 'Добавить в мои поездки',
+                  icon: Icon(saved ? Icons.star : Icons.star_border, color: Hue.accent),
+                  onPressed: trip == null
+                      ? null
+                      : () {
+                          m.toggleSaved(trip);
+                          // Which stop stands for the present place is not seen here.
+                          if (!saved) _sayStop(trip);
+                        },
+                ),
+            ],
           ],
         ),
         const SizedBox(height: 4),
@@ -287,6 +302,11 @@ class _WaysPanelState extends State<WaysPanel> {
         ),
         if (to == null)
           const SizedBox(height: 10)
+        else if (keep != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: _keepButton(m, keep, trip, saved: saved),
+          )
         else
           Align(
             alignment: Alignment.centerLeft,
@@ -301,6 +321,42 @@ class _WaysPanelState extends State<WaysPanel> {
         if (to == null) ..._usual(m) else ..._found(m, shell),
       ],
     );
+  }
+
+  /// Which stop stands for the present place is not seen here.
+  void _sayStop(SavedTrip trip) {
+    if (trip.from == _from && trip.to == _to) return;
+    final m = ModelScope.read(context);
+    Shell.of(context).say('Сохранено: ${m.titleOf(trip.from)} – ${m.titleOf(trip.to)}');
+  }
+
+  /// Adds what is chosen above and leads back to the list.
+  Widget _keepButton(AppModel m, Keep keep, SavedTrip? trip, {required bool saved}) {
+    final from = _from ?? m.here;
+    if (from != null && m.named(from) == m.named(_to!)) {
+      return const FilledButton(onPressed: null, child: Text('Это одно и то же место'));
+    }
+    if (keep == Keep.plan) return FilledButton(onPressed: _keepPlan, child: const Text('Выбрать дни и время'));
+    return FilledButton(
+      onPressed: trip == null || saved
+          ? null
+          : () {
+              m.toggleSaved(trip);
+              _sayStop(trip);
+              Shell.of(context).back();
+            },
+      child: Text(saved ? 'Уже в избранном' : 'Добавить в избранное'),
+    );
+  }
+
+  Future<void> _keepPlan() async {
+    final shell = Shell.of(context), m = ModelScope.read(context), to = _to!;
+    final from = _from ?? m.here ?? await shell.here();
+    if (from == null || !mounted) return;
+    // "My place" is somewhere else tomorrow.
+    PlaceRef fixed(PlaceRef p) => p == m.here ? PlaceRef.point('Место на карте', p.lat, p.lon) : p;
+    final plan = Plan(now(), fixed(from), fixed(to), 8 * 60, const {1, 2, 3, 4, 5}, arrive: true);
+    if (await PlanSheet.open(context, plan) == true && mounted) shell.back();
   }
 
   /// The trip that the star keeps. Where one just stands is not a place to keep: the stop where the
@@ -358,13 +414,14 @@ class _WaysPanelState extends State<WaysPanel> {
         for (final p in recent) row(Icons.history, shortName(p.name), null, () => _goTo(_from, p)),
         const SizedBox(height: 14),
       ],
-      if (m.store.trips.isNotEmpty) ...[
+      // They are on the list already.
+      if (widget.keep != Keep.trip && m.store.trips.isNotEmpty) ...[
         Text('Мои поездки', style: title),
         for (final t in m.tripsFromHere)
           row(Icons.star_border, m.titleOf(t.to), 'от ${m.titleOf(t.from)}', () => _goTo(t.from, t.to)),
         const SizedBox(height: 14),
       ],
-      if (m.store.chains.isNotEmpty) ...[
+      if (widget.keep == null && m.store.chains.isNotEmpty) ...[
         Text('Поездки по частям', style: title),
         for (final c in m.store.chains)
           row(Icons.linear_scale, shortName(c.places.last.name), chainText(c), () => unawaited(openChain(context, c))),

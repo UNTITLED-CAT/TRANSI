@@ -30,17 +30,19 @@ void main() {
   const here = PlaceRef('Моё место', 48.9932, 8.3930);
   final fake = FakeTransitous(Phone.data.table);
   Finder text(String t) => find.textContaining(t, findRichText: true);
-  Finder home(Finder what) => find.descendant(of: find.byType(HomePanel), matching: what);
 
   testWidgets('a trip of every week: made, paused for a day, changed and removed', (tester) async {
     final alarm = _Alarm(), p = await Phone.open(tester, evening, online: fake.call, service: alarm, here: here);
     await p.section('Поездки');
     await p.shot('b0-home');
-    await p.tap(home(find.text('Добавить')).at(1));
-    await p.tap('Моё место');
+    await p.tap(find.byTooltip('Добавить поездку по дням'));
+    await p.tap('Куда?');
     await tester.enterText(find.byType(TextField), 'Mühlburger Tor');
     await p.settle();
     await p.tap(find.byType(ListTile));
+    expect(find.text('Моё место'), findsOneWidget);
+    await p.shot('b1-chosen');
+    await p.tap('Выбрать дни и время');
     expect(find.byType(PlanSheet), findsOneWidget);
     expect(find.text('На месте к 08:00'), findsOneWidget);
     await p.shot('b1-plan');
@@ -48,6 +50,7 @@ void main() {
     await p.tap('Повторять');
     await p.settle();
 
+    expect(find.text('Мои поездки'), findsOneWidget);
     final plan = p.model.store.plans.single, due = p.model.ahead.single;
     expect(plan.days, {1, 2, 3, 4});
     expect((plan.from.name, alarm.asked), ('Место на карте', 1));

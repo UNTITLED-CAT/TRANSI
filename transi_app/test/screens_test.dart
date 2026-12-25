@@ -83,9 +83,17 @@ void main() {
     }
 
     await s.section('Поездки');
-    await s.tap(find.text('Добавить').first);
+    await s.tap(find.byTooltip('Добавить маршрут'));
+    // The same panel as in the section of the ways.
+    expect(find.text('Новый маршрут'), findsOneWidget);
+    await s.tap(find.text('Моё место').last);
     await choose('Ebertstr');
+    await s.shot('19-trip-new');
+    await s.tap('Куда?');
     await choose('Durlacher Tor');
+    await s.shot('19-trip-chosen');
+    await s.tap('Добавить в избранное');
+    expect(find.text('Мои поездки'), findsOneWidget);
     expect(s.model.titleOf(s.model.store.trips.single.from), 'Ebertstraße');
     expect(find.textContaining('Durlacher Tor'), findsWidgets);
     await s.shot('19-trips-added');
