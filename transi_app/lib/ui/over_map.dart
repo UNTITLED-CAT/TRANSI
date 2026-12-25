@@ -4,13 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:transit_core/transit_core.dart';
 
 import '../logic/clock.dart';
-import '../logic/data.dart';
-import '../logic/settings.dart';
 import '../logic/words.dart';
 import 'data_page.dart';
 import 'live_sheet.dart';
 import 'parts.dart';
-import 'settings_page.dart';
 import 'theme.dart';
 
 /// What floats over the map and stands above the menu.
@@ -191,65 +188,6 @@ class JourneyBar extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
       child: StepBox(step, risk: s?.risk ?? Risk.broken, onTap: onTap, small: true),
-    );
-  }
-}
-
-/// What the map shows besides the network.
-class LayersSheet extends StatelessWidget {
-  const LayersSheet({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final m = ModelScope.of(context), small = Theme.of(context).textTheme.bodySmall;
-    Widget layer(MapLayer l, String title, [String? hint]) => SwitchListTile(
-      title: Text(title),
-      subtitle: hint == null ? null : Text(hint, style: small),
-      value: !m.store.hidden.contains(l),
-      onChanged: (on) => m.showLayer(l, on: on),
-    );
-    return SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          SwitchListTile(
-            title: const Text('Экспресс'),
-            subtitle: Text('Ближайшие рейсы у станций', style: small),
-            value: m.store.mapBoards,
-            onChanged: m.setMapBoards,
-          ),
-          if (m.store.mapBoards)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('Буквы: в какую сторону света едет рейс', style: small),
-                  const SizedBox(height: 6),
-                  SegmentedButton<CompassLetters>(
-                    showSelectedIcon: false,
-                    segments: [
-                      for (final l in CompassLetters.values)
-                        ButtonSegment(value: l, label: Text(l.all), tooltip: l.title),
-                    ],
-                    selected: {m.store.express.letters},
-                    onSelectionChanged: (s) => m.setExpress(m.store.express.copyWith(letters: s.first)),
-                  ),
-                ],
-              ),
-            ),
-          layer(MapLayer.vehicles, 'Транспорт', 'Где он сейчас по расчёту, это не GPS'),
-          layer(MapLayer.unsure, 'Транспорт без живых данных', 'Его полосы бледнее'),
-          layer(MapLayer.buses, 'Автобусы', 'Видны, когда карта приближена'),
-          layer(MapLayer.streets, 'Улицы'),
-          ListTile(
-            title: const Text('Все настройки'),
-            subtitle: Text('Вид транспорта, живые данные, уведомления, регионы', style: small),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => open<void>(context, const SettingsPage()),
-          ),
-        ],
-      ),
     );
   }
 }

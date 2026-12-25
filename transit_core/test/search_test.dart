@@ -200,6 +200,7 @@ void main() {
     expect(mode('83', 'DB Fernverkehr AG'), Mode.longDistance);
     expect(['RE1', 'RB45', 'MEX17', 'E'].map(mode).toSet(), {Mode.regional});
     expect([mode('S5'), mode('2', '', 0), mode('47', '', 3)], [Mode.suburban, Mode.tram, Mode.bus]);
+    expect([mode('FLX 76', 'FlixBus', 3), mode('IC 1', '', 200)], [Mode.longDistance, Mode.longDistance]);
   });
 
   test('slow walkers get more time, and no walk is longer than allowed', () {

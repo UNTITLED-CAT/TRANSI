@@ -191,7 +191,7 @@ class ChainSolver {
 
   Journey? _onFoot(Endpoint a, Endpoint b, int time, {required bool late}) {
     final walk = options.walk(walkTime(distance(a.lat, a.lon, b.lat, b.lon)));
-    if (walk > options.maxWalk) return null;
+    if (walk > options.maxOnFoot) return null;
     final from = late ? time - walk : time;
     return Journey([Walk(walk, a.name, b.name)], from, from + walk);
   }

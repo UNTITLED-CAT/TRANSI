@@ -9,7 +9,7 @@ import '../../logic/clock.dart';
 import '../../logic/data.dart';
 import '../../logic/engine.dart';
 import '../../logic/words.dart';
-import '../filters_page.dart';
+import '../filters_sheet.dart';
 import '../parts.dart';
 import '../picker_page.dart';
 import '../shell.dart';
@@ -154,26 +154,31 @@ class _ChainPanelState extends State<ChainPanel> {
             ),
           ],
         ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-            onPressed: _pickTime,
-            icon: const Icon(Icons.schedule, size: 19),
-            label: Text(
-              t == null
-                  ? 'Сейчас, ${clock(now())}'
-                  : '${d.arrive ? 'Прибыть к' : 'Отправление в'} ${clock(t)}, ${dayText(t, now())}',
+        Row(
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
+                  onPressed: _pickTime,
+                  icon: const Icon(Icons.schedule, size: 19),
+                  label: Text(
+                    t == null
+                        ? 'Сейчас, ${clock(now())}'
+                        : '${d.arrive ? 'Прибыть к' : 'Отправление в'} ${clock(t)}, ${dayText(t, now())}',
+                  ),
+                ),
+              ),
             ),
-          ),
+            const FilterButton(),
+          ],
         ),
         if (d.pins.any((p) => p != null) && d.pins.contains(null))
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
             child: Text('Остальное подобрано вокруг закреплённых рейсов.', style: small),
           ),
-        const SizedBox(height: 4),
-        const FilterChips(),
         const SizedBox(height: 12),
         for (var i = 0; i < d.places.length; i++) ...[_place(i, small), if (i + 1 < d.places.length) _link(i, small)],
         const SizedBox(height: 6),

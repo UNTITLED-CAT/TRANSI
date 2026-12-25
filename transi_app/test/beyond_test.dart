@@ -152,14 +152,4 @@ void main() {
     expect(s.model.store.region, 'stuttgart');
     await s.close();
   });
-
-  testWidgets('the letters of the express mode can be chosen', (tester) async {
-    final s = await Phone.open(tester, localTime(2026, 12, 28, 18));
-    await s.tap('Экспресс');
-    await s.tap(find.byIcon(Icons.layers_outlined));
-    await s.shot('57-letters');
-    await s.tap('N S W O');
-    expect(s.model.store.express.letters, CompassLetters.german);
-    await s.close();
-  });
 }

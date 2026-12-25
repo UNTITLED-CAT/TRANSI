@@ -57,6 +57,10 @@ class SearchOptions {
   /// Longest walk to the first stop, and from the last one, in seconds.
   final int maxWalk;
 
+  /// Longest way on foot alone, without any ride: a long walk to the only stop around is no
+  /// reason to go the whole way on foot.
+  int get maxOnFoot => math.min(maxWalk, 1200);
+
   /// Walking times are multiplied by this: 1.5 for slow walkers, 0.8 for fast ones.
   final double walkFactor;
 
